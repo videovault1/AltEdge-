@@ -1,13 +1,18 @@
 import Link from 'next/link';
-import { requireUser, trialLabel } from '@/lib/auth';
+import { getViewer, requireUser, trialLabel } from '@/lib/auth';
+import { refreshSubscription } from '@/lib/stripe';
 import { PLANS, SUPPORT_EMAIL, TRIAL_HOURS, type PlanKey } from '@/lib/config';
 import { signOut } from '../actions';
 
 export const dynamic = 'force-dynamic';
 
 export default async function SubscribePage({ searchParams }: { searchParams: Promise<{ canceled?: string; error?: string }> }) {
-  const v = await requireUser();
+  let v = await requireUser();
   const sp = await searchParams;
+  if (v.profile.stripe_customer_id && process.env.STRIPE_SECRET_KEY && v.access !== 'subscribed') {
+    const updated = await refreshSubscription(v.userId, v.profile.stripe_customer_id).catch(() => false);
+    if (updated) v = (await getViewer()) ?? v;
+  }
 
   if (v.access === 'banned') {
     return (

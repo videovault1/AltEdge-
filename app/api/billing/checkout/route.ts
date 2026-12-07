@@ -1,7 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getViewer } from '@/lib/auth';
-import { priceIdFor, stripe } from '@/lib/stripe';
-import { supabaseAdmin } from '@/lib/supabase/server';
+import { customerFor, priceIdFor, stripe } from '@/lib/stripe';
 import type { PlanKey } from '@/lib/config';
 
 export const dynamic = 'force-dynamic';
@@ -21,12 +20,7 @@ export async function POST(req: Request) {
     if (v.access === 'subscribed' && v.profile.stripe_customer_id) {
       return NextResponse.redirect(`${origin}/api/billing/portal`, 307);
     }
-    let customer = v.profile.stripe_customer_id;
-    if (!customer) {
-      const c = await stripe<{ id: string }>('POST', '/customers', { email: v.email, metadata: { user_id: v.userId } });
-      customer = c.id;
-      await supabaseAdmin().from('profiles').update({ stripe_customer_id: customer }).eq('id', v.userId);
-    }
+    const customer = await customerFor(v.userId, v.email, v.profile.stripe_customer_id);
     const session = await stripe<{ url: string }>('POST', '/checkout/sessions', {
       mode: 'subscription',
       customer,

@@ -194,3 +194,30 @@ export async function syncSubscription(sub: StripeSubscription, userIdHint?: str
     await sb.from('profiles').update(fields).eq('stripe_customer_id', sub.customer);
   }
 }
+
+/**
+ * Pulls the member's latest subscription straight from Stripe and saves it.
+ * Backs up the webhook: after checkout, and whenever a paying member lands on Settings or the paywall.
+ */
+export async function refreshSubscription(userId: string, customerId: string): Promise<boolean> {
+  const list = await stripe<{ data: (StripeSubscription & { created: number })[] }>('GET', '/subscriptions', {
+    customer: customerId,
+    status: 'all',
+    limit: 5,
+  });
+  const latest = [...list.data].sort((a, b) => b.created - a.created)[0];
+  if (!latest) return false;
+  await syncSubscription(latest, userId);
+  return true;
+}
+
+/** The member's Stripe customer for the current key, creating one if missing (e.g. after switching from sandbox to live). */
+export async function customerFor(userId: string, email: string, existing: string | null): Promise<string> {
+  if (existing) {
+    const found = await stripe<{ id: string; deleted?: boolean }>('GET', `/customers/${existing}`).catch(() => null);
+    if (found && !found.deleted) return existing;
+  }
+  const c = await stripe<{ id: string }>('POST', '/customers', { email, metadata: { user_id: userId } });
+  await supabaseAdmin().from('profiles').update({ stripe_customer_id: c.id }).eq('id', userId);
+  return c.id;
+}

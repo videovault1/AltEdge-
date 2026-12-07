@@ -1,5 +1,6 @@
 import Link from 'next/link';
-import { requireUser, trialLabel } from '@/lib/auth';
+import { getViewer, requireUser, trialLabel } from '@/lib/auth';
+import { refreshSubscription } from '@/lib/stripe';
 import { HELPLINE, PLANS, SUPPORT_EMAIL, type PlanKey } from '@/lib/config';
 import { ProfileForm } from '@/components/ProfileForm';
 import { signOut } from '../actions';
@@ -7,8 +8,13 @@ import { signOut } from '../actions';
 export const dynamic = 'force-dynamic';
 
 export default async function SettingsPage({ searchParams }: { searchParams: Promise<{ billing?: string; error?: string }> }) {
-  const v = await requireUser();
+  let v = await requireUser();
   const sp = await searchParams;
+  // Just paid, or paid but not showing yet: read the subscription straight from Stripe.
+  if (v.profile.stripe_customer_id && process.env.STRIPE_SECRET_KEY && (sp.billing === 'success' || v.access !== 'subscribed')) {
+    const updated = await refreshSubscription(v.userId, v.profile.stripe_customer_id).catch(() => false);
+    if (updated) v = (await getViewer()) ?? v;
+  }
   const p = v.profile;
   const renew = p.sub_period_end ? new Date(p.sub_period_end).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : null;
   const plan = p.sub_plan && p.sub_plan in PLANS ? PLANS[p.sub_plan as PlanKey] : null;
