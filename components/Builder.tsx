@@ -1,7 +1,7 @@
 'use client';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { LINE_CHOICES } from '@/lib/data/markets';
-import { TIERS, tierForLegs, type CustomRequest, type SortMode } from '@/lib/engine/tiers';
+import { TIERS, tierForLegs, type CustomRequest, type SortMode, type StreakSort } from '@/lib/engine/tiers';
 import { americanToDecimal, decimalToAmerican } from '@/lib/engine/math';
 import { STAT_LABELS } from '@/lib/engine/types';
 import { fmtOdds, fmtPct, type LegView, type TicketView } from '@/lib/view';
@@ -14,6 +14,8 @@ interface StreakRow {
   key: string;
   subject: string;
   statKey: string;
+  side: string;
+  streak: number;
   matchup: string;
   best: LegView;
   safest: LegView;
@@ -26,6 +28,13 @@ const ODDS: Record<string, { label: string; range: Partial<CustomRequest> }> = {
   even: { label: 'Near even', range: { minPrice: -160, maxPrice: 160 } },
   plus: { label: 'Plus money', range: { minPrice: 100 } },
 };
+
+const BOARD_SORTS: { key: StreakSort; label: string }[] = [
+  { key: 'streak', label: 'Longest' },
+  { key: 'payout', label: 'Payout' },
+  { key: 'safest', label: 'Safest' },
+  { key: 'value', label: 'Value' },
+];
 
 const SORTS: { key: SortMode; label: string }[] = [
   { key: 'probability', label: 'Most likely' },
@@ -66,6 +75,12 @@ export function Builder() {
   const [ladder, setLadder] = useState<{ subject: string; stat: string; rows: LegView[] } | null>(null);
   const [ladderQuery, setLadderQuery] = useState({ subject: '', stat: 'points' });
   const [slip, setSlip] = useState<LegView[]>([]);
+  // Streak board: its own minimum streak and sort, filters folded away until asked for.
+  const [boardMin, setBoardMin] = useState(3);
+  const [boardSort, setBoardSort] = useState<StreakSort>('streak');
+  const [showFilters, setShowFilters] = useState(false);
+  const [boardBusy, setBoardBusy] = useState(false);
+  const boardReq = useRef(0);
 
   const filters = useMemo<Partial<CustomRequest>>(() => {
     const search = who
@@ -117,15 +132,22 @@ export function Builder() {
   }
 
   const loadStreaks = useCallback(async () => {
-    setBusy(true);
+    const id = (boardReq.current ?? 0) + 1;
+    boardReq.current = id;
+    setBoardBusy(true);
     setErr(null);
-    const q = encodeURIComponent(JSON.stringify({ ...filters, minStreak: minStreak || 3 }));
-    const res = await fetch(`/api/lines?sport=${sport}&mode=streaks&q=${q}`);
-    const data = await res.json();
-    if (!res.ok) setErr(data.error ?? 'Could not load streaks');
-    else setStreaks(data.items ?? []);
-    setBusy(false);
-  }, [filters, minStreak, sport]);
+    try {
+      const q = encodeURIComponent(JSON.stringify({ ...filters, minStreak: boardMin }));
+      const res = await fetch(`/api/lines?sport=${sport}&mode=streaks&sort=${boardSort}&q=${q}`);
+      const data = await res.json();
+      if (id !== boardReq.current) return; // a newer filter change is already loading
+      if (!res.ok) setErr(data.error ?? 'Could not load streaks');
+      else setStreaks(data.items ?? []);
+    } catch {
+      if (id === boardReq.current) setErr('Network error');
+    }
+    if (id === boardReq.current) setBoardBusy(false);
+  }, [filters, boardMin, boardSort, sport]);
 
   async function openLadder(subject: string, stat: string) {
     setTab('ladder');
@@ -137,9 +159,23 @@ export function Builder() {
     setBusy(false);
   }
 
+  // The board updates by itself as filters change (short pause so typing a name doesn't spam requests).
   useEffect(() => {
-    if (tab === 'streaks' && streaks === null) void loadStreaks();
-  }, [tab, streaks, loadStreaks]);
+    if (tab !== 'streaks') return;
+    const t = setTimeout(() => void loadStreaks(), streaks === null ? 0 : 350);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab, loadStreaks]);
+
+  const activeFilters = stats.length + (lineType !== 'both' ? 1 : 0) + (side !== 'any' ? 1 : 0) + (odds !== 'any' ? 1 : 0) + (h2h ? 1 : 0) + (who.trim() ? 1 : 0);
+  function resetFilters() {
+    setStats([]);
+    setLineType('both');
+    setSide('any');
+    setOdds('any');
+    setH2h(false);
+    setWho('');
+  }
 
   function toggleSlip(l: LegView) {
     if (!l.id) return;
@@ -152,7 +188,7 @@ export function Builder() {
   const choices = LINE_CHOICES[sport];
   const tier = TIERS[tierForLegs(legs)];
 
-  const filterPanel = (
+  const filterPanel = (forBoard: boolean) => (
     <div className="card stack tight">
       <label className="lbl">Line types {stats.length ? `(${stats.length})` : '(all)'}</label>
       {['Game', 'Player'].map((g) => (
@@ -175,8 +211,17 @@ export function Builder() {
       <Seg value={lineType} onChange={setLineType} options={[{ v: 'both', label: 'Main + Alt' }, { v: 'main', label: 'Main only' }, { v: 'alt', label: 'Alt only' }]} />
       <label className="lbl">Side</label>
       <Seg value={side} onChange={setSide} options={[{ v: 'any', label: 'Any' }, { v: 'Over', label: 'Overs' }, { v: 'Under', label: 'Unders' }]} />
-      <label className="lbl">Active streak</label>
-      <Seg value={minStreak} onChange={setMinStreak} options={[{ v: 0, label: 'Any' }, { v: 3, label: '3+' }, { v: 5, label: '5+' }, { v: 7, label: '7+' }]} />
+      {forBoard ? (
+        <>
+          <label className="lbl">Streak length</label>
+          <Seg value={boardMin} onChange={setBoardMin} options={[{ v: 3, label: '3+' }, { v: 5, label: '5+' }, { v: 7, label: '7+' }, { v: 10, label: '10+' }]} />
+        </>
+      ) : (
+        <>
+          <label className="lbl">Active streak</label>
+          <Seg value={minStreak} onChange={setMinStreak} options={[{ v: 0, label: 'Any' }, { v: 3, label: '3+' }, { v: 5, label: '5+' }, { v: 7, label: '7+' }]} />
+        </>
+      )}
       <label className="lbl">Odds per leg</label>
       <Seg value={odds} onChange={setOdds} options={Object.entries(ODDS).map(([v, o]) => ({ v, label: o.label }))} />
       <label className="toggle">
@@ -210,7 +255,7 @@ export function Builder() {
         ))}
       </div>
 
-      {(tab === 'build' || tab === 'streaks') && filterPanel}
+      {tab === 'build' && filterPanel(false)}
 
       {tab === 'build' && (
         <>
@@ -230,26 +275,56 @@ export function Builder() {
 
       {tab === 'streaks' && (
         <>
-          <button type="button" className="btn" disabled={busy} onClick={loadStreaks}>
-            {busy ? 'Loading…' : 'Refresh streak board'}
-          </button>
-          {streaks?.length === 0 && <div className="empty">No active streaks match those filters with a positive edge.</div>}
-          {streaks?.map((s) => (
-            <div className="card streak" key={s.key}>
-              <div className="streak-head">
-                <strong>{s.subject === 'Game' ? s.matchup : s.subject}</strong>
-                <span className="muted">
-                  {STAT_LABELS[s.statKey] ?? s.statKey} · {s.matchup}
-                </span>
+          <div className="board-bar">
+            <div className="grow">
+              <strong>{streaks ? `${streaks.length} live streak${streaks.length === 1 ? '' : 's'}` : 'Live streaks'}</strong>
+              <div className="muted small">
+                {boardBusy ? 'Updating…' : `${boardMin}+ straight · ${BOARD_SORTS.find((o) => o.key === boardSort)?.label.toLowerCase()} first${activeFilters ? ` · ${activeFilters} filter${activeFilters === 1 ? '' : 's'}` : ''}`}
               </div>
-              <StreakLine tag="Best payout" hot l={s.best} onAdd={toggleSlip} added={inSlip(s.best)} />
-              {s.safest.id !== s.best.id && <StreakLine tag="Safest" l={s.safest} onAdd={toggleSlip} added={inSlip(s.safest)} />}
-              {s.main && s.main.id !== s.best.id && s.main.id !== s.safest.id && <StreakLine tag="Main line" l={s.main} onAdd={toggleSlip} added={inSlip(s.main)} />}
-              <button type="button" className="link" onClick={() => openLadder(s.subject, s.statKey)}>
-                Full ladder
-              </button>
             </div>
-          ))}
+            <button type="button" className={`btn small ${showFilters ? 'primary' : ''}`} onClick={() => setShowFilters(!showFilters)} aria-expanded={showFilters}>
+              {showFilters ? 'Done' : `Customize${activeFilters ? ` (${activeFilters})` : ''}`}
+            </button>
+          </div>
+          <Seg value={boardSort} onChange={setBoardSort} options={BOARD_SORTS.map((o) => ({ v: o.key, label: o.label }))} />
+          {showFilters && (
+            <>
+              {filterPanel(true)}
+              {activeFilters > 0 && (
+                <button type="button" className="link" onClick={resetFilters}>
+                  Clear filters
+                </button>
+              )}
+            </>
+          )}
+          {streaks?.length === 0 && !boardBusy && (
+            <div className="empty">No live streaks match these filters with a positive edge. Try a shorter streak or fewer line types.</div>
+          )}
+          <div className={`stack ${boardBusy ? 'dim' : ''}`}>
+            {streaks?.map((s) => (
+              <div className="card streak" key={s.key}>
+                <div className="streak-head">
+                  <div className="grow">
+                    <strong>{s.subject === 'Game' ? s.matchup : s.subject}</strong>
+                    <div className="muted small">
+                      {STAT_LABELS[s.statKey] ?? s.statKey}
+                      {s.statKey !== 'margin' ? ` ${s.side}` : ''} · {s.matchup}
+                    </div>
+                  </div>
+                  <span className="streak-count">
+                    {s.streak}
+                    <small>straight</small>
+                  </span>
+                </div>
+                <StreakLine tag="Best payout" hot l={s.best} onAdd={toggleSlip} added={inSlip(s.best)} />
+                {s.safest.id !== s.best.id && <StreakLine tag="Safest" l={s.safest} onAdd={toggleSlip} added={inSlip(s.safest)} />}
+                {s.main && s.main.id !== s.best.id && s.main.id !== s.safest.id && <StreakLine tag="Main line" l={s.main} onAdd={toggleSlip} added={inSlip(s.main)} />}
+                <button type="button" className="link" onClick={() => openLadder(s.subject, s.statKey)}>
+                  Full ladder
+                </button>
+              </div>
+            ))}
+          </div>
         </>
       )}
 

@@ -349,8 +349,10 @@ export interface StreakItem {
   matchup: string;
   /** The highest-paying line whose streak is still alive and still +EV. */
   best: CandidateLeg;
-  /** The safest line on the same ladder (longest streak / highest probability). */
+  /** The safest line on the same ladder (highest model probability, then longest streak). */
   safest: CandidateLeg;
+  /** Longest live streak on the ladder. */
+  streak: number;
   /** The standard line, if offered. */
   main?: CandidateLeg;
 }
@@ -359,7 +361,9 @@ export interface StreakItem {
  * Streak board: for every subject/stat/side ladder, find the alt line that pays the most
  * while the streak still holds, alongside the main line and the safest rung.
  */
-export function streakBoard(candidates: CandidateLeg[], req: Partial<CustomRequest> = {}, limit = 40): StreakItem[] {
+export type StreakSort = 'smart' | 'streak' | 'payout' | 'safest' | 'value';
+
+export function streakBoard(candidates: CandidateLeg[], req: Partial<CustomRequest> = {}, limit = 40, sort: StreakSort = 'smart'): StreakItem[] {
   const minStreak = req.minStreak ?? 3;
   const pool = filterPool(candidates, { ...req, minStreak: 0 });
   const ladders = new Map<string, CandidateLeg[]>();
@@ -373,15 +377,23 @@ export function streakBoard(candidates: CandidateLeg[], req: Partial<CustomReque
     const alive = ladder.filter((l) => l.streak >= minStreak && l.edge > 0 && l.price >= -600);
     if (!alive.length) continue;
     const best = [...alive].sort((a, b) => americanToDecimal(b.price) - americanToDecimal(a.price))[0];
-    const safest = [...alive].sort((a, b) => b.streak - a.streak || b.modelProb - a.modelProb)[0];
+    const safest = [...alive].sort((a, b) => b.modelProb - a.modelProb || b.streak - a.streak)[0];
     const main =
       ladder.find((l) => l.lineType === 'main' && (l.statKey !== 'margin' || l.line !== 0)) ??
       ladder.find((l) => l.mainLine !== undefined && l.line === l.mainLine);
-    items.push({ key, subject: best.subjectName, statKey: best.statKey, side: best.side, matchup: best.matchup, best, safest, main });
+    const streak = Math.max(...alive.map((l) => l.streak));
+    items.push({ key, subject: best.subjectName, statKey: best.statKey, side: best.side, matchup: best.matchup, best, safest, main, streak });
   }
-  const score = (i: StreakItem) =>
+  const smart = (i: StreakItem) =>
     0.05 * Math.min(i.best.streak, 10) + 3 * i.best.edge + 0.3 * Math.min(americanToDecimal(i.best.price) - 1, 2);
-  return items.sort((a, b) => score(b) - score(a)).slice(0, limit);
+  const order: Record<StreakSort, (a: StreakItem, b: StreakItem) => number> = {
+    smart: (a, b) => smart(b) - smart(a),
+    streak: (a, b) => b.streak - a.streak || b.best.edge - a.best.edge,
+    payout: (a, b) => americanToDecimal(b.best.price) - americanToDecimal(a.best.price) || b.streak - a.streak,
+    safest: (a, b) => b.safest.modelProb - a.safest.modelProb || b.streak - a.streak,
+    value: (a, b) => b.best.edge - a.best.edge || b.streak - a.streak,
+  };
+  return items.sort(order[sort] ?? order.smart).slice(0, limit);
 }
 
 /** Every rung of one subject's ladder (main + alts), for the line explorer. */

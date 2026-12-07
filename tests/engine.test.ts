@@ -226,6 +226,14 @@ for (const b of board) {
   assert.ok(americanToDecimal(b.best.price) >= americanToDecimal(b.safest.price));
   console.log(`streak: ${b.best.selection} (${b.best.price}) streak ${b.best.streak} | safest ${b.safest.selection} | main ${b.main?.line ?? '-'}`);
 }
+// Sort modes: longest streak first, biggest payout first, and a stricter minimum only shrinks the board.
+const byStreak = streakBoard(allLegs, {}, 50, 'streak');
+assert.ok(byStreak.every((b, i) => i === 0 || b.streak <= byStreak[i - 1].streak), 'longest streak first');
+assert.ok(byStreak.every((b) => b.streak >= 3 && b.streak === Math.max(b.best.streak, b.safest.streak, b.streak)), 'streak is the live max');
+const byPay = streakBoard(allLegs, {}, 50, 'payout');
+assert.ok(byPay.every((b, i) => i === 0 || americanToDecimal(b.best.price) <= americanToDecimal(byPay[i - 1].best.price)), 'payout first');
+const long = streakBoard(allLegs, { minStreak: 7 }, 200, 'streak');
+assert.ok(long.length <= streakBoard(allLegs, {}, 200).length && long.every((b) => b.streak >= 7), 'min streak filter');
 const lad = ladderFor(allLegs, board[0].subject, board[0].statKey);
 assert.ok(lad.length >= 2 && lad.every((l, i) => i === 0 || l.side !== lad[i - 1].side || l.line >= lad[i - 1].line));
 

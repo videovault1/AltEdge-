@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { apiViewer } from '@/lib/auth';
 import { getPool } from '@/lib/db';
-import { filterPool, ladderFor, streakBoard, type CustomRequest } from '@/lib/engine/tiers';
+import { filterPool, ladderFor, streakBoard, type CustomRequest, type StreakSort } from '@/lib/engine/tiers';
 import { legFromCandidate } from '@/lib/view';
 import type { Sport } from '@/lib/engine/types';
 
@@ -35,10 +35,15 @@ export async function GET(req: Request) {
       .slice(0, 50);
     return NextResponse.json({ ...meta, legs: legs.map(legFromCandidate) });
   }
-  const items = streakBoard(pool, filters, 40).map((s) => ({
+  const SORTS: StreakSort[] = ['smart', 'streak', 'payout', 'safest', 'value'];
+  const sortParam = url.searchParams.get('sort') as StreakSort | null;
+  const sort: StreakSort = sortParam && SORTS.includes(sortParam) ? sortParam : 'smart';
+  const items = streakBoard(pool, filters, 60, sort).map((s) => ({
     key: s.key,
     subject: s.subject,
     statKey: s.statKey,
+    side: s.side,
+    streak: s.streak,
     matchup: s.matchup,
     best: legFromCandidate(s.best),
     safest: legFromCandidate(s.safest),

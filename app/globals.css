@@ -217,7 +217,11 @@ button.t-head { cursor: pointer; }
 
 /* streak board */
 .streak { display: flex; flex-direction: column; gap: 8px; }
-.streak-head { display: flex; flex-direction: column; }
+.streak-head { display: flex; align-items: flex-start; gap: 10px; }
+.streak-count { display: flex; flex-direction: column; align-items: center; color: var(--warn); font-weight: 800; font-size: 22px; line-height: 1; flex: none; }
+.streak-count small { font-size: 9.5px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); font-weight: 700; margin-top: 3px; }
+.board-bar { display: flex; align-items: center; gap: 10px; }
+.dim { opacity: 0.55; transition: opacity 0.15s; }
 .streak-row { display: flex; align-items: center; gap: 10px; border-top: 1px solid var(--line); padding-top: 8px; }
 .streak-row .add { margin-top: 0; flex: none; }
 .tag { flex: none; font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em; font-weight: 800; padding: 3px 7px; border-radius: 6px; background: var(--panel-2); color: var(--muted); }
