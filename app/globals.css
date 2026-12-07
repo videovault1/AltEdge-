@@ -158,6 +158,18 @@ button.t-head { cursor: pointer; }
 .badge-won { background: rgba(92, 248, 8, 0.14); color: var(--accent); }
 .badge-lost { background: rgba(255, 107, 107, 0.14); color: var(--bad); }
 .badge-push, .badge-void { background: var(--panel-2); color: var(--muted); }
+.badge-live { background: rgba(79, 179, 255, 0.14); color: var(--t-safe); display: inline-flex; align-items: center; gap: 5px; }
+.live-dot { width: 6px; height: 6px; border-radius: 50%; background: #ff4d4d; animation: pulse 1.4s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: 0.25; } }
+.live { display: flex; flex-direction: column; gap: 4px; margin-top: 7px; }
+.live-bar { height: 4px; border-radius: 4px; background: var(--panel-3); overflow: hidden; }
+.live-bar > span { display: block; height: 100%; border-radius: 4px; background: var(--t-safe); transition: width 0.6s ease; }
+.live-text { font-size: 11.5px; color: #c6d0dc; }
+.live-hit .live-bar > span { background: var(--accent); }
+.live-hit .live-text strong { color: var(--accent); }
+.live-miss .live-bar > span { background: var(--bad); }
+.live-miss .live-text strong { color: var(--bad); }
+.live-waiting .live-text { color: var(--muted); }
 .t-stats { display: grid; grid-template-columns: repeat(3, 1fr); margin: 0 14px; border-radius: 10px; background: #0d1218; }
 .t-stats > div { padding: 10px 12px; display: flex; flex-direction: column; gap: 1px; }
 .t-stats > div + div { border-left: 1px solid var(--line); }

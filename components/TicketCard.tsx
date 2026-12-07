@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { TIERS, isSameGame } from '@/lib/engine/tiers';
 import { fmtOdds, fmtPct, notStarted, type LegView, type TicketView } from '@/lib/view';
 import { formatGameTime } from '@/lib/time';
+import { liveFor, useLiveGames, type LiveLeg } from './live';
 
 function Chevron({ up }: { up?: boolean }) {
   return (
@@ -24,6 +25,13 @@ export function TicketCard({ t, title, collapsible = false, defaultOpen = true }
   const modelLegs = t.legs.some((l) => l.pricing === 'model');
   const sgp = isSameGame(t.legs);
   const name = title ?? `${tier.label} · Ticket ${t.ticketNo}`;
+  // Live progress while games are on: refreshed every 30s, shared across every ticket on screen.
+  const liveGames = useLiveGames(t.legs);
+  const lives = t.legs.map((l) => liveFor(l, liveGames));
+  const tracking = lives.filter((x): x is LiveLeg => !!x);
+  const onNow = tracking.some((x) => x.game.state === 'in');
+  const hits = tracking.filter((x) => x.state === 'hit').length + t.legs.filter((l) => l.result === 'won').length;
+  const misses = tracking.filter((x) => x.state === 'miss').length;
 
   const titleRow = (
     <>
@@ -37,6 +45,12 @@ export function TicketCard({ t, title, collapsible = false, defaultOpen = true }
         </span>
       </span>
       <span className="t-right">
+        {!settled && tracking.length > 0 && (
+          <span className={`badge ${misses ? 'badge-lost' : 'badge-live'}`}>
+            {onNow && <span className="live-dot" aria-hidden />}
+            {misses ? `${misses} MISSED` : `${hits}/${t.legs.length} HIT`}
+          </span>
+        )}
         {settled && <span className={`badge badge-${settled}`}>{settled.toUpperCase()}</span>}
         {collapsible && !open && <span className="t-odds">{fmtOdds(t.americanOdds)}</span>}
         {collapsible && <Chevron up={open} />}
@@ -77,7 +91,7 @@ export function TicketCard({ t, title, collapsible = false, defaultOpen = true }
           <LegHead />
           <ul className="legs">
             {t.legs.map((l, i) => (
-              <Leg key={`${l.selection}-${i}`} l={l} />
+              <Leg key={`${l.selection}-${i}`} l={l} live={lives[i]} />
             ))}
           </ul>
           {t.tracked && <div className="tracked">Tracked on your Record{t.canPost ? ' · only you see it unless you post it' : ''}</div>}
@@ -146,7 +160,7 @@ export interface LegAction {
 }
 
 /** One leg as a table row: pick and game on the left, model %, streak and odds in columns. Tap for the reasons. */
-export function Leg({ l, action }: { l: LegView; action?: LegAction }) {
+export function Leg({ l, action, live }: { l: LegView; action?: LegAction; live?: LiveLeg | null }) {
   const [open, setOpen] = useState(false);
   const done = l.result && l.result !== 'pending';
   const where = l.pricing === 'model' ? 'Model line' : l.book;
@@ -163,6 +177,17 @@ export function Leg({ l, action }: { l: LegView; action?: LegAction }) {
           <span className="leg-meta">
             {l.matchup} · {formatGameTime(l.commenceTime)} · {where} · <span className={l.lineType === 'alt' ? 'alt' : 'main'}>{l.lineType === 'alt' ? 'ALT' : 'MAIN'}</span>
           </span>
+          {live && (
+            <span className={`live live-${live.state}`}>
+              <span className="live-bar" aria-hidden>
+                <span style={{ width: `${Math.round(live.fill * 100)}%` }} />
+              </span>
+              <span className="live-text">
+                <strong>{live.value}</strong> · {live.label}
+                {live.game.detail ? ` · ${live.game.detail}` : ''}
+              </span>
+            </span>
+          )}
           {done && (
             <span className={`res res-${l.result}`}>
               {l.result}

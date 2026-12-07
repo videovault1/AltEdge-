@@ -25,6 +25,8 @@
     "lib/pipeline/context.ts",
     "lib/access.ts",
     "lib/stripe-core.ts",
+    "lib/liveview.ts",
+    "lib/view.ts",
     "tests/**/*.ts"
   ]
 }

@@ -1,8 +1,21 @@
 // UI view models shared by server pages and client components (no server imports here).
 import type { CandidateLeg, Ticket, Tier } from './engine/types';
 
+/** What live tracking needs to find a leg's number in the game's box score. */
+export interface LegTrack {
+  sport: 'nba' | 'nfl';
+  eventId: string;
+  subjectType: 'team' | 'game' | 'player';
+  /** athlete id for players, team id for team totals and spreads */
+  subjectId?: string;
+  statKey: string;
+  side: 'Over' | 'Under';
+  line: number;
+}
+
 export interface LegView {
   id?: string; // candidate id (pool legs only), used for hand-built slips
+  track?: LegTrack;
   subject?: string;
   statKey?: string;
   selection: string;
@@ -47,6 +60,9 @@ export function legFromCandidate(l: CandidateLeg): LegView {
     id: l.id,
     subject: l.subjectName,
     statKey: l.statKey,
+    track: l.espnEventId
+      ? { sport: l.sport, eventId: l.espnEventId, subjectType: l.subjectType, subjectId: l.subjectEspnId, statKey: l.statKey, side: l.side, line: l.line }
+      : undefined,
     selection: l.selection,
     label: l.marketLabel,
     matchup: l.matchup,
@@ -108,6 +124,13 @@ interface RowLike {
     streak: number;
     hit_l10: string;
     h2h: string;
+    sport?: 'nba' | 'nfl';
+    espn_event_id?: string | null;
+    subject_type?: 'team' | 'game' | 'player';
+    subject_espn_id?: string | null;
+    stat_key?: string;
+    side?: 'Over' | 'Under';
+    line?: number;
     reasons: string[];
     flags: string[];
     result: string;
@@ -128,6 +151,18 @@ export function ticketFromRow(r: RowLike): TicketView {
     summary: r.summary,
     tracked: r.source === 'tailored',
     legs: (r.legs ?? []).map((l) => ({
+      track:
+        l.espn_event_id && l.sport && l.subject_type && l.stat_key && l.side && l.line !== undefined
+          ? {
+              sport: l.sport,
+              eventId: l.espn_event_id,
+              subjectType: l.subject_type,
+              subjectId: l.subject_espn_id ?? undefined,
+              statKey: l.stat_key,
+              side: l.side,
+              line: Number(l.line),
+            }
+          : undefined,
       selection: l.selection,
       label: l.market_label,
       matchup: l.matchup,
