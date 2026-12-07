@@ -69,7 +69,7 @@ export default async function RecordPage() {
           {mine.map((t) => {
             const view = ticketFromRow(t);
             const tv = { ...view, posted: t.posted, canPost: !t.posted && notStarted(view) };
-            return <TicketCard key={t.id} t={tv} title={`${TIERS[t.tier].label} · ${t.origin === 'assistant' ? 'AI' : 'Builder'} · ${t.slate_date}${t.posted ? ' · posted' : ''}`} />;
+            return <TicketCard key={t.id} t={tv} title={`${TIERS[t.tier].label} · ${t.origin === 'assistant' ? 'AI' : 'Builder'} · ${t.slate_date}${t.posted ? ' · posted' : ''}`} collapsible defaultOpen={false} />;
           })}
         </>
       )}
@@ -78,7 +78,7 @@ export default async function RecordPage() {
         <>
           <h3>Recent official results</h3>
           {recent.map((t) => (
-            <TicketCard key={t.id} t={ticketFromRow(t)} title={`${TIERS[t.tier].label} #${t.ticket_no} · ${t.sport.toUpperCase()} · ${t.slate_date}`} />
+            <TicketCard key={t.id} t={ticketFromRow(t)} title={`${TIERS[t.tier].label} #${t.ticket_no} · ${t.sport.toUpperCase()} · ${t.slate_date}`} collapsible defaultOpen={false} />
           ))}
         </>
       )}

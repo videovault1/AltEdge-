@@ -4,42 +4,100 @@ import { TIERS, isSameGame } from '@/lib/engine/tiers';
 import { fmtOdds, fmtPct, notStarted, type LegView, type TicketView } from '@/lib/view';
 import { formatGameTime } from '@/lib/time';
 
-export function TicketCard({ t, title }: { t: TicketView; title?: string }) {
+function Chevron({ up }: { up?: boolean }) {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d={up ? 'M6 15l6-6 6 6' : 'M6 9l6 6 6-6'} />
+    </svg>
+  );
+}
+
+/**
+ * One ticket: title row, an odds / hit chance / payout strip, then the legs as a compact table.
+ * `collapsible` tickets show only the title row until tapped (used for second tickets and history lists).
+ */
+export function TicketCard({ t, title, collapsible = false, defaultOpen = true }: { t: TicketView; title?: string; collapsible?: boolean; defaultOpen?: boolean }) {
+  const [open, setOpen] = useState(!collapsible || defaultOpen);
   const tier = TIERS[t.tier];
   const pct = t.modelProb < 0.1 ? fmtPct(t.modelProb, 1) : fmtPct(t.modelProb);
+  const settled = t.status && t.status !== 'pending' ? t.status : null;
   const modelLegs = t.legs.some((l) => l.pricing === 'model');
   const sgp = isSameGame(t.legs);
+  const name = title ?? `${tier.label} · Ticket ${t.ticketNo}`;
+
+  const titleRow = (
+    <>
+      <span className="t-title">
+        <span className={`t-dot tier-${t.tier}`} aria-hidden />
+        <span className="t-name">{name}</span>
+        <span className="muted">
+          {' '}
+          · {t.legs.length} leg{t.legs.length === 1 ? '' : 's'}
+          {sgp ? ' · same game' : ''}
+        </span>
+      </span>
+      <span className="t-right">
+        {settled && <span className={`badge badge-${settled}`}>{settled.toUpperCase()}</span>}
+        {collapsible && !open && <span className="t-odds">{fmtOdds(t.americanOdds)}</span>}
+        {collapsible && <Chevron up={open} />}
+      </span>
+    </>
+  );
+
   return (
     <article className={`ticket tier-${t.tier} status-${t.status ?? 'pending'}`}>
-      <header className="ticket-head">
-        <div>
-          <div className="ticket-tier">{title ?? `${tier.label} · Ticket ${t.ticketNo}`}</div>
-          <div className="ticket-sub">
-            {t.legs.length} leg{t.legs.length === 1 ? '' : 's'}
-            {sgp ? ' · same-game parlay' : ''} · model {pct} to hit
-          </div>
-        </div>
-        <div className="ticket-odds">
-          <span>{fmtOdds(t.americanOdds)}</span>
-          <small>$10 pays ${(t.decimalOdds * 10).toFixed(2)}</small>
-        </div>
-      </header>
-      {t.status && t.status !== 'pending' && <div className={`status status-${t.status}`}>{t.status.toUpperCase()}</div>}
-      {t.summary && <p className="summary">{t.summary}</p>}
-      {sgp && (
-        <p className="summary small muted">
-          Same-game parlay: books price linked legs together, so your book&apos;s SGP payout will usually be lower than the odds shown. Build it in your book&apos;s SGP tab to see the real price.
-        </p>
+      {collapsible ? (
+        <button type="button" className="t-head" onClick={() => setOpen(!open)} aria-expanded={open}>
+          {titleRow}
+        </button>
+      ) : (
+        <div className="t-head">{titleRow}</div>
       )}
-      {modelLegs && <p className="summary small muted">Model-line legs show the minimum price worth taking. Check your book: take it at that price or better.</p>}
-      <ul className="legs">
-        {t.legs.map((l, i) => (
-          <Leg key={`${l.selection}-${i}`} l={l} />
-        ))}
-      </ul>
-      {t.tracked && <div className="tracked">Tracked on your Record{t.canPost ? ' · only you can see it unless you post it' : ''}</div>}
-      {t.id && t.canPost && !t.posted && notStarted(t) && <PostToFeed ticketId={t.id} />}
+      {open && (
+        <>
+          <div className="t-stats">
+            <div>
+              <span>Odds</span>
+              <strong>{fmtOdds(t.americanOdds)}</strong>
+            </div>
+            <div>
+              <span>{settled ? 'Model had' : 'Hit chance'}</span>
+              <strong className="pos">{pct}</strong>
+            </div>
+            <div>
+              <span>$10 pays</span>
+              <strong>${(t.decimalOdds * 10).toFixed(2)}</strong>
+            </div>
+          </div>
+          {t.summary && <p className="t-note">{t.summary}</p>}
+          {sgp && (
+            <p className="t-note muted">Same-game parlay: your book&apos;s SGP payout will usually be lower than shown. Build it in its SGP tab to see the real price.</p>
+          )}
+          {modelLegs && <p className="t-note muted">Model-line legs show the lowest price worth taking. Take them on your book at that price or better.</p>}
+          <LegHead />
+          <ul className="legs">
+            {t.legs.map((l, i) => (
+              <Leg key={`${l.selection}-${i}`} l={l} />
+            ))}
+          </ul>
+          {t.tracked && <div className="tracked">Tracked on your Record{t.canPost ? ' · only you see it unless you post it' : ''}</div>}
+          {t.id && t.canPost && !t.posted && notStarted(t) && <PostToFeed ticketId={t.id} />}
+        </>
+      )}
     </article>
+  );
+}
+
+/** Column labels for a list of legs. */
+export function LegHead({ addable }: { addable?: boolean }) {
+  return (
+    <div className={`leg-cols ${addable ? 'addable' : ''}`} aria-hidden>
+      {addable && <span />}
+      <span>Leg</span>
+      <span>Model</span>
+      <span>Streak</span>
+      <span>Odds</span>
+    </div>
   );
 }
 
@@ -87,9 +145,11 @@ export interface LegAction {
   onClick: () => void;
 }
 
+/** One leg as a table row: pick and game on the left, model %, streak and odds in columns. Tap for the reasons. */
 export function Leg({ l, action }: { l: LegView; action?: LegAction }) {
   const [open, setOpen] = useState(false);
   const done = l.result && l.result !== 'pending';
+  const where = l.pricing === 'model' ? 'Model line' : l.book;
   return (
     <li className={`leg result-${l.result ?? 'pending'} ${action ? 'addable' : ''}`}>
       {action && (
@@ -98,36 +158,34 @@ export function Leg({ l, action }: { l: LegView; action?: LegAction }) {
         </button>
       )}
       <button type="button" className="leg-main" onClick={() => setOpen(!open)} aria-expanded={open}>
-        <div className="leg-left">
-          <div className="leg-sel">{l.selection}</div>
-          <div className="leg-meta">
-            {l.matchup} · {formatGameTime(l.commenceTime)} · <span className={l.lineType === 'alt' ? 'alt' : 'main'}>{l.lineType === 'alt' ? 'ALT' : 'MAIN'}</span>
-          </div>
+        <span className="leg-left">
+          <span className="leg-sel">{l.selection}</span>
+          <span className="leg-meta">
+            {l.matchup} · {formatGameTime(l.commenceTime)} · {where} · <span className={l.lineType === 'alt' ? 'alt' : 'main'}>{l.lineType === 'alt' ? 'ALT' : 'MAIN'}</span>
+          </span>
+          {done && (
+            <span className={`res res-${l.result}`}>
+              {l.result}
+              {l.actual !== null && l.actual !== undefined ? ` · finished ${l.actual}` : ''}
+            </span>
+          )}
+        </span>
+        <span className="leg-num pos">{fmtPct(l.modelProb)}</span>
+        <span className="leg-num hot">{l.streak > 0 ? l.streak : '–'}</span>
+        <span className="leg-num">{fmtOdds(l.price)}</span>
+      </button>
+      {open && (
+        <div className="leg-why">
           <div className="chips">
-            <span className="chip">Model {fmtPct(l.modelProb)}</span>
             <span className={`chip ${l.edge > 0 ? 'pos' : 'neg'}`}>
               Edge {l.edge > 0 ? '+' : ''}
               {(l.edge * 100).toFixed(1)}%
             </span>
+            <span className="chip">Book implies {fmtPct(l.impliedProb)}</span>
             <span className="chip">L10 {l.hitL10}</span>
-            {l.h2h && <span className="chip">H2H {l.h2h}</span>}
-            {l.streak >= 3 && <span className="chip hot">{l.streak} straight</span>}
-            {l.flags.length > 0 && <span className="chip warn">{l.flags.length} change{l.flags.length > 1 ? 's' : ''}</span>}
+            {l.h2h && <span className="chip">vs opp {l.h2h}</span>}
+            {l.pricing === 'model' && <span className="chip warn">Take at {fmtOdds(l.price)} or better</span>}
           </div>
-        </div>
-        <div className="leg-right">
-          <div className="leg-price">{fmtOdds(l.price)}</div>
-          <div className="leg-book">{l.pricing === 'model' ? 'Model · or better' : l.book}</div>
-          {done && (
-            <div className={`res res-${l.result}`}>
-              {l.result}
-              {l.actual !== null && l.actual !== undefined ? ` · ${l.actual}` : ''}
-            </div>
-          )}
-        </div>
-      </button>
-      {open && (
-        <div className="leg-why">
           <ul>
             {l.reasons.map((r) => (
               <li key={r}>{r}</li>

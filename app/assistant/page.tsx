@@ -1,9 +1,6 @@
-import { requireAccess } from '@/lib/auth';
-import { Chat } from '@/components/Chat';
+import { redirect } from 'next/navigation';
 
-export const dynamic = 'force-dynamic';
-
-export default async function AssistantPage() {
-  await requireAccess();
-  return <Chat />;
+/** The assistant lives in the Ask AI dock on every screen now; old links open it on Picks. */
+export default function AssistantPage() {
+  redirect('/picks?ai=1');
 }

@@ -5,7 +5,7 @@ import { TIERS, tierForLegs, type CustomRequest, type SortMode } from '@/lib/eng
 import { americanToDecimal, decimalToAmerican } from '@/lib/engine/math';
 import { STAT_LABELS } from '@/lib/engine/types';
 import { fmtOdds, fmtPct, type LegView, type TicketView } from '@/lib/view';
-import { Leg, TicketCard } from './TicketCard';
+import { Leg, LegHead, TicketCard } from './TicketCard';
 
 type Sport = 'nba' | 'nfl';
 type Tab = 'build' | 'streaks' | 'ladder' | 'slip';
@@ -279,6 +279,7 @@ export function Builder() {
                 {ladder.subject} · {STAT_LABELS[ladder.stat] ?? ladder.stat}
               </h3>
               {ladder.rows.length === 0 && <div className="empty">No lines found today. Check the spelling, or this market isn&apos;t posted yet.</div>}
+              <LegHead addable />
               <ul className="legs">
                 {ladder.rows.map((l) => (
                   <Leg key={l.id} l={l} action={{ on: inSlip(l), onClick: () => toggleSlip(l) }} />
@@ -303,6 +304,7 @@ export function Builder() {
                   <span className="muted">model {fmtPct(slipProb, slipProb < 0.1 ? 1 : 0)}</span>
                 </div>
               </div>
+              <LegHead addable />
               <ul className="legs">
                 {slip.map((l) => (
                   <Leg key={l.id} l={l} action={{ on: true, onClick: () => toggleSlip(l) }} />

@@ -88,7 +88,7 @@ export default async function ResultsPage({ searchParams }: { searchParams: Prom
         <p className="muted">{page > 0 ? 'No more graded tickets.' : 'No graded tickets here yet. Tickets show up once their games finish.'}</p>
       )}
       {hist.rows.map((t) => (
-        <TicketCard key={t.id} t={ticketFromRow(t)} title={`${TIERS[t.tier].label} #${t.ticket_no} · ${t.sport.toUpperCase()} · ${t.slate_date}`} />
+        <TicketCard key={t.id} t={ticketFromRow(t)} title={`${TIERS[t.tier].label} #${t.ticket_no} · ${t.sport.toUpperCase()} · ${t.slate_date}`} collapsible defaultOpen={false} />
       ))}
 
       {(page > 0 || hist.hasMore) && (

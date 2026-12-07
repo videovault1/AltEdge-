@@ -6,7 +6,6 @@ const TABS = [
   { href: '/picks', label: 'Picks', d: 'M4 6h16M4 12h16M4 18h10' },
   { href: '/build', label: 'Build', d: 'M12 5v14M5 12h14' },
   { href: '/feed', label: 'Feed', d: 'M4 6h7v7H4zM13 6h7v4h-7zM13 12h7v6h-7zM4 15h7v3H4z' },
-  { href: '/assistant', label: 'AI', d: 'M4 5h16v11H8l-4 4z' },
   { href: '/record', label: 'Record', d: 'M5 19V9m7 10V5m7 14v-7' },
 ];
 

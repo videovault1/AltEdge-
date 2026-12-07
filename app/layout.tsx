@@ -1,11 +1,15 @@
 import './globals.css';
 import type { Metadata, Viewport } from 'next';
-import type { ReactNode } from 'react';
+import { Suspense, type ReactNode } from 'react';
+import { Inter } from 'next/font/google';
 import Link from 'next/link';
 import { getViewer, trialLabel } from '@/lib/auth';
 import { APP_NAME, HELPLINE } from '@/lib/config';
 import { Nav } from '@/components/Nav';
 import { Avatar } from '@/components/Avatar';
+import { AiDock } from '@/components/AiDock';
+
+const inter = Inter({ subsets: ['latin'], display: 'swap', variable: '--font-inter' });
 
 export const metadata: Metadata = {
   title: APP_NAME,
@@ -13,13 +17,13 @@ export const metadata: Metadata = {
   appleWebApp: { capable: true, title: APP_NAME, statusBarStyle: 'black-translucent' },
 };
 
-export const viewport: Viewport = { themeColor: '#0a0e13', width: 'device-width', initialScale: 1, viewportFit: 'cover' };
+export const viewport: Viewport = { themeColor: '#090c10', width: 'device-width', initialScale: 1, viewportFit: 'cover' };
 
 export default async function RootLayout({ children }: { children: ReactNode }) {
   const viewer = await getViewer().catch(() => null);
   const member = viewer && viewer.hasAccess && viewer.termsOk;
   return (
-    <html lang="en">
+    <html lang="en" className={inter.variable}>
       <body>
         <header className="topbar">
           <Link href={member ? '/picks' : '/results'} className="brand" aria-label={APP_NAME}>
@@ -36,7 +40,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
             )}
             {viewer && (
               <Link href="/settings" aria-label="Settings">
-                <Avatar url={viewer.profile.avatar_url} name={viewer.profile.display_name ?? viewer.profile.handle} size={30} />
+                <Avatar url={viewer.profile.avatar_url} name={viewer.profile.display_name ?? viewer.profile.handle} size={32} />
               </Link>
             )}
           </div>
@@ -51,7 +55,14 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
           21+ only. {APP_NAME} is not a sportsbook and takes no bets. Picks are opinions, not guarantees; you are responsible for your own bets.{' '}
           <Link href="/terms">Terms &amp; Disclaimer</Link>. Gambling problem? Call or text 1-800-MY-RESET (FL: {HELPLINE.florida}).
         </footer>
-        {member && <Nav />}
+        {member && (
+          <>
+            <Suspense fallback={null}>
+              <AiDock />
+            </Suspense>
+            <Nav />
+          </>
+        )}
       </body>
     </html>
   );

@@ -9,7 +9,7 @@ export const dynamic = 'force-dynamic';
 export async function POST(req: Request) {
   const viewer = await apiViewer();
   if (!viewer) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
-  const body = (await req.json().catch(() => ({}))) as { messages?: ChatMessage[] };
+  const body = (await req.json().catch(() => ({}))) as { messages?: ChatMessage[]; context?: unknown };
   const messages = (body.messages ?? [])
     .filter((m) => (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string' && m.content.trim())
     .map((m) => ({ role: m.role, content: m.content.slice(0, 4000) }));
@@ -17,7 +17,8 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: 'Send a message' }, { status: 400 });
   }
   try {
-    const reply = await chat(messages, viewer.userId);
+    const context = typeof body.context === 'string' ? body.context.replace(/\s+/g, ' ').replace(/"/g, "'").slice(0, 160) : undefined;
+    const reply = await chat(messages, viewer.userId, context);
     return NextResponse.json({ text: reply.text, tickets: reply.tickets.map((t) => ticketFromEngine(t, t.id)) });
   } catch (e) {
     console.error(e);

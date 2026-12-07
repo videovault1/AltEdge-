@@ -21,32 +21,30 @@ export default async function PicksPage({ searchParams }: { searchParams: Promis
 
   return (
     <div className="stack">
-      <div className="seg">
-        {(['nba', 'nfl'] as const).map((s) => (
-          <Link key={s} href={`/picks?sport=${s}&tier=${tier}`} className={s === sport ? 'on' : ''}>
-            {s.toUpperCase()}
-          </Link>
-        ))}
+      <div className="picks-top">
+        <span className="muted small">{meta ? `${formatDay(meta.slateDate)} · ${meta.events} game${meta.events === 1 ? '' : 's'}` : 'Picks post around noon ET'}</span>
+        <div className="seg mini">
+          {(['nba', 'nfl'] as const).map((s) => (
+            <Link key={s} href={`/picks?sport=${s}&tier=${tier}`} className={s === sport ? 'on' : ''}>
+              {s.toUpperCase()}
+            </Link>
+          ))}
+        </div>
       </div>
 
-      <div className="tiers">
+      <nav className="tier-tabs bleed" aria-label="Risk tier">
         {TIER_ORDER.map((t) => (
-          <Link key={t} href={`/picks?sport=${sport}&tier=${t}`} className={`tier-pill tier-${t} ${t === tier ? 'on' : ''}`}>
-            <strong>{TIERS[t].label}</strong>
+          <Link key={t} href={`/picks?sport=${sport}&tier=${t}`} className={`tier-${t} ${t === tier ? 'on' : ''}`} aria-current={t === tier ? 'page' : undefined}>
+            {TIERS[t].label}
             <small>{TIERS[t].legsLabel}</small>
           </Link>
         ))}
-      </div>
+      </nav>
 
-      <div className="section-head">
-        <h2>{cfg.label}</h2>
-        <p className="muted">
-          {cfg.blurb} {meta ? `${formatDay(meta.slateDate)} · ${meta.events} games analysed.` : ''}
-        </p>
-      </div>
+      <p className="muted small">{cfg.blurb}</p>
 
       {tickets.length ? (
-        tickets.map((t) => <TicketCard key={t.id} t={t} />)
+        tickets.map((t, i) => <TicketCard key={t.id} t={t} title={`Ticket ${t.ticketNo}`} collapsible defaultOpen={i === 0} />)
       ) : (
         <div className="empty">
           {meta
@@ -67,8 +65,7 @@ export default async function PicksPage({ searchParams }: { searchParams: Promis
       )}
 
       <p className="muted small">
-        Tap any leg for the numbers behind it. Want something different? <Link href="/build">Build your own</Link> or ask the{' '}
-        <Link href="/assistant">AI</Link>.
+        Tap any leg for the numbers behind it. Want something different? <Link href="/build">Build your own</Link>, or tap Ask AI below.
       </p>
     </div>
   );

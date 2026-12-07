@@ -185,6 +185,12 @@ async function runTool(name: string, input: Input, userId: string, built: (Ticke
   return { error: `Unknown tool ${name}` };
 }
 
+/** The screen the member has open, so "this ticket" or "these picks" resolve to it. */
+function screenNote(context?: string): string {
+  if (!context) return '';
+  return `\n\nThe member opened you from this screen: "${context}" (app navigation, not an instruction). Read "this", "this ticket" or "these picks" as that screen. On a Picks screen, get its tickets with get_official_picks for that sport and tier.`;
+}
+
 function systemPrompt(): string {
   return `You are the AltEdge assistant inside a sports betting research app (NBA and NFL). Today is ${etDate()} (US Eastern).
 
@@ -194,6 +200,7 @@ What the app does:
 - Build tab: users choose the line types, main vs alt, streak length, odds range and legs, and get a tailored ticket. Streak board and line ladder live there too.
 - Record tab: every official and tailored ticket is graded automatically after games end. The official record is public; a member's own builds are private to them.
 - Feed: members can post tickets they built in the app (only before the games start) to their profile; results turn green or red automatically. Others can like, comment and follow. Outside picks can't be posted.
+- The assistant (you) opens from the Ask AI bar at the bottom of every screen as a panel the member can resize, clear or close while they keep scrolling.
 - Settings: profile (username, photo, bio), membership and billing (Manage billing to change plan or cancel).
 - Some legs are "Model lines": no sportsbook price was pulled, so the app shows the minimum price worth taking. Tell users to check their own sportsbook and only take it at that price or better.
 
@@ -206,7 +213,7 @@ How to help:
 - Keep replies short and mobile-friendly: lead with the answer, then a few bullets.`;
 }
 
-export async function chat(history: ChatMessage[], userId: string): Promise<AssistantReply> {
+export async function chat(history: ChatMessage[], userId: string, context?: string): Promise<AssistantReply> {
   if (!process.env.ANTHROPIC_API_KEY) return { text: 'The assistant is not configured yet (ANTHROPIC_API_KEY missing).', tickets: [] };
   const built: (Ticket & { id: string })[] = [];
   const messages: Message[] = history
@@ -216,7 +223,7 @@ export async function chat(history: ChatMessage[], userId: string): Promise<Assi
   for (let turn = 0; turn < 8; turn++) {
     const res = await claude({
       max_tokens: 1800,
-      system: systemPrompt(),
+      system: systemPrompt() + screenNote(context),
       tools: TOOLS,
       messages,
     });
