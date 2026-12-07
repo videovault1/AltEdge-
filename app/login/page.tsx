@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { supabaseBrowser } from '@/lib/supabase/browser';
-import { TERMS_VERSION, TRIAL_HOURS } from '@/lib/config';
+import { PLANS, SUPPORT_EMAIL, TERMS_VERSION, TRIAL_HOURS } from '@/lib/config';
 
 export default function LoginPage() {
   const router = useRouter();
@@ -109,6 +109,18 @@ export default function LoginPage() {
       <Link href="/results" className="small">
         See our public record first
       </Link>
+      <section className="card stack tight small">
+        <strong>Plans</strong>
+        <div>
+          After the free trial: {PLANS.monthly.price}/{PLANS.monthly.per} or {PLANS.yearly.price}/{PLANS.yearly.per}. Renews automatically until you
+          cancel. Cancel any time in Settings and keep access to the end of the period you paid for. Payments are non-refundable except where the law
+          requires.
+        </div>
+        <div className="muted">
+          AltEdge sells research and picks only. It is not a sportsbook, takes no bets and offers no prizes. Support: {SUPPORT_EMAIL} ·{' '}
+          <Link href="/terms">Terms</Link>
+        </div>
+      </section>
     </div>
   );
 }
