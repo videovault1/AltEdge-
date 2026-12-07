@@ -1,0 +1,164 @@
+// UI view models shared by server pages and client components (no server imports here).
+import type { CandidateLeg, Ticket, Tier } from './engine/types';
+
+export interface LegView {
+  id?: string; // candidate id (pool legs only), used for hand-built slips
+  subject?: string;
+  statKey?: string;
+  selection: string;
+  label: string;
+  matchup: string;
+  commenceTime: string;
+  lineType: string;
+  price: number;
+  book: string;
+  pricing?: 'book' | 'model';
+  modelProb: number;
+  impliedProb: number;
+  edge: number;
+  streak: number;
+  hitL10: string;
+  h2h: string;
+  reasons: string[];
+  flags: string[];
+  result?: string;
+  actual?: number | null;
+}
+
+export interface TicketView {
+  id?: string;
+  tier: Tier;
+  ticketNo: number;
+  americanOdds: number;
+  decimalOdds: number;
+  modelProb: number;
+  edge: number;
+  status?: string;
+  summary?: string | null;
+  tracked?: boolean;
+  /** Owner can still share it to the feed (their own app-built ticket, before any game starts). */
+  canPost?: boolean;
+  posted?: boolean;
+  legs: LegView[];
+}
+
+export function legFromCandidate(l: CandidateLeg): LegView {
+  return {
+    id: l.id,
+    subject: l.subjectName,
+    statKey: l.statKey,
+    selection: l.selection,
+    label: l.marketLabel,
+    matchup: l.matchup,
+    commenceTime: l.commenceTime,
+    lineType: l.lineType,
+    price: l.price,
+    book: l.book,
+    pricing: l.pricing,
+    modelProb: l.modelProb,
+    impliedProb: l.impliedProb,
+    edge: l.edge,
+    streak: l.streak,
+    hitL10: `${l.hitL10.hits}/${l.hitL10.games}`,
+    h2h: l.h2h.games ? `${l.h2h.hits}/${l.h2h.games}` : '',
+    reasons: l.reasons,
+    flags: l.flags,
+  };
+}
+
+export function ticketFromEngine(t: Ticket, id?: string): TicketView {
+  return {
+    id,
+    tier: t.tier,
+    ticketNo: t.ticketNo,
+    americanOdds: t.americanOdds,
+    decimalOdds: t.decimalOdds,
+    modelProb: t.modelProb,
+    edge: t.edge,
+    tracked: !!id,
+    canPost: !!id,
+    status: 'pending',
+    legs: t.legs.map(legFromCandidate),
+  };
+}
+
+interface RowLike {
+  id: string;
+  source?: string;
+  tier: Tier;
+  ticket_no: number;
+  american_odds: number;
+  decimal_odds: number;
+  model_prob: number;
+  edge: number;
+  status: string;
+  summary: string | null;
+  legs?: {
+    selection: string;
+    market_label: string;
+    matchup: string;
+    commence_time: string;
+    line_type: string;
+    price: number;
+    book: string;
+    pricing?: 'book' | 'model';
+    model_prob: number;
+    implied_prob: number;
+    edge: number;
+    streak: number;
+    hit_l10: string;
+    h2h: string;
+    reasons: string[];
+    flags: string[];
+    result: string;
+    actual: number | null;
+  }[];
+}
+
+export function ticketFromRow(r: RowLike): TicketView {
+  return {
+    id: r.id,
+    tier: r.tier,
+    ticketNo: r.ticket_no,
+    americanOdds: Number(r.american_odds),
+    decimalOdds: Number(r.decimal_odds),
+    modelProb: Number(r.model_prob),
+    edge: Number(r.edge),
+    status: r.status,
+    summary: r.summary,
+    tracked: r.source === 'tailored',
+    legs: (r.legs ?? []).map((l) => ({
+      selection: l.selection,
+      label: l.market_label,
+      matchup: l.matchup,
+      commenceTime: l.commence_time,
+      lineType: l.line_type,
+      price: Number(l.price),
+      book: l.book,
+      pricing: l.pricing ?? 'book',
+      modelProb: Number(l.model_prob),
+      impliedProb: Number(l.implied_prob),
+      edge: Number(l.edge),
+      streak: Number(l.streak ?? 0),
+      hitL10: l.hit_l10,
+      h2h: l.h2h,
+      reasons: l.reasons ?? [],
+      flags: l.flags ?? [],
+      result: l.result,
+      actual: l.actual,
+    })),
+  };
+}
+
+/** A ticket can be posted while every leg's game is still in the future. */
+export function notStarted(t: TicketView): boolean {
+  return t.legs.length > 0 && t.legs.every((l) => new Date(l.commenceTime).getTime() > Date.now());
+}
+
+export function fmtOdds(a: number): string {
+  return a > 0 ? `+${a}` : `${a}`;
+}
+
+export function fmtPct(p: number, dp = 0): string {
+  return `${(p * 100).toFixed(dp)}%`;
+}

@@ -1,0 +1,245 @@
+// The in-app assistant: explains picks, guides users around the app, and builds tailored
+// tickets from today's analysed lines. Uses web search (StatMuse, ESPN...) for extra matchup facts.
+import type { CandidateLeg, Sport, Ticket } from '../engine/types';
+import { STAT_LABELS } from '../engine/types';
+import { buildCustomTicket, filterPool, ladderFor, streakBoard, TIERS, type CustomRequest } from '../engine/tiers';
+import { getOfficialTickets, getPool, getRecord, saveTailored } from '../db';
+import { claude, textOf, type Block, type Message } from './claude';
+import { etDate } from '../time';
+
+export interface ChatMessage {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
+export interface AssistantReply {
+  text: string;
+  tickets: (Ticket & { id: string })[];
+}
+
+const STAT_KEYS = Object.keys(STAT_LABELS);
+
+const filterProps = {
+  sport: { type: 'string', enum: ['nba', 'nfl'] },
+  stat_keys: { type: 'array', items: { type: 'string', enum: STAT_KEYS }, description: 'Line types to target. margin = spread/moneyline.' },
+  line_types: { type: 'array', items: { type: 'string', enum: ['main', 'alt'] } },
+  side: { type: 'string', enum: ['Over', 'Under'] },
+  teams: { type: 'array', items: { type: 'string' }, description: 'Team abbreviations or names' },
+  players: { type: 'array', items: { type: 'string' } },
+  min_streak: { type: 'integer', minimum: 0 },
+  min_h2h_rate: { type: 'number', minimum: 0, maximum: 1, description: 'Minimum head-to-head clear rate (needs 2+ meetings)' },
+  min_leg_prob: { type: 'number', minimum: 0, maximum: 1 },
+  max_leg_prob: { type: 'number', minimum: 0, maximum: 1 },
+  min_price: { type: 'integer', description: 'Per-leg American odds floor, e.g. -400' },
+  max_price: { type: 'integer', description: 'Per-leg American odds ceiling, e.g. 300' },
+} as const;
+
+const TOOLS = [
+  {
+    name: 'get_official_picks',
+    description: "Today's official tickets (2 per tier) with every leg's reasoning.",
+    input_schema: {
+      type: 'object',
+      properties: { sport: filterProps.sport, tier: { type: 'string', enum: ['super_safe', 'safe', 'risky', 'very_risky'] } },
+      required: ['sport'],
+    },
+  },
+  {
+    name: 'search_lines',
+    description: "Search today's analysed lines (main + alternate) with filters. Returns the best matches with model probability, edge, hit rates, streaks and head-to-head.",
+    input_schema: {
+      type: 'object',
+      properties: { ...filterProps, sort: { type: 'string', enum: ['probability', 'edge', 'payout', 'streak'] }, limit: { type: 'integer', maximum: 25 } },
+      required: ['sport'],
+    },
+  },
+  {
+    name: 'streak_board',
+    description: 'For each active streak today, the highest-paying alt line where the streak still holds, the safest rung, and the main line.',
+    input_schema: { type: 'object', properties: { ...filterProps, limit: { type: 'integer', maximum: 20 } }, required: ['sport'] },
+  },
+  {
+    name: 'get_ladder',
+    description: 'Every line (main and alts) for one player or team stat, with hit rates and model numbers per rung.',
+    input_schema: {
+      type: 'object',
+      properties: { sport: filterProps.sport, subject: { type: 'string', description: 'Player name, team name, or "Game" for game totals' }, stat_key: { type: 'string', enum: STAT_KEYS } },
+      required: ['sport', 'subject', 'stat_key'],
+    },
+  },
+  {
+    name: 'build_ticket',
+    description: 'Build a tailored ticket from today\'s lines to the user\'s spec. The ticket is saved and tracked automatically and shown to the user as a card.',
+    input_schema: {
+      type: 'object',
+      properties: { ...filterProps, legs: { type: 'integer', minimum: 1, maximum: 15 }, sort: { type: 'string', enum: ['probability', 'edge', 'payout', 'streak'] }, max_per_game: { type: 'integer', minimum: 1, maximum: 4 } },
+      required: ['sport', 'legs'],
+    },
+  },
+  {
+    name: 'get_record',
+    description: "Tracked results: official picks by tier (public), this user's own tailored record, and hit rate by line type.",
+    input_schema: { type: 'object', properties: {} },
+  },
+  {
+    type: 'web_search_20250305',
+    name: 'web_search',
+    max_uses: 3,
+    allowed_domains: ['statmuse.com', 'espn.com', 'basketball-reference.com', 'pro-football-reference.com', 'nba.com', 'nfl.com', 'rotowire.com'],
+  },
+];
+
+type Input = Record<string, unknown>;
+
+function toRequest(i: Input): CustomRequest {
+  return {
+    legs: Number(i.legs ?? 5),
+    statKeys: i.stat_keys as string[] | undefined,
+    lineTypes: i.line_types as ('main' | 'alt')[] | undefined,
+    side: i.side as 'Over' | 'Under' | undefined,
+    teams: i.teams as string[] | undefined,
+    players: i.players as string[] | undefined,
+    minStreak: i.min_streak as number | undefined,
+    minH2H: i.min_h2h_rate as number | undefined,
+    minLegProb: i.min_leg_prob as number | undefined,
+    maxLegProb: i.max_leg_prob as number | undefined,
+    minPrice: i.min_price as number | undefined,
+    maxPrice: i.max_price as number | undefined,
+    maxPerGame: i.max_per_game as number | undefined,
+    sort: i.sort as CustomRequest['sort'],
+  };
+}
+
+/** Compact leg for the model's context. */
+function brief(l: CandidateLeg) {
+  return {
+    pick: l.selection,
+    game: l.matchup,
+    time: l.commenceTime,
+    type: l.lineType,
+    price: l.price,
+    book: l.book,
+    model: Math.round(l.modelProb * 100),
+    implied: Math.round(l.impliedProb * 100),
+    edge: Math.round(l.edge * 1000) / 10,
+    projection: Math.round(l.projection * 10) / 10,
+    L10: `${l.hitL10.hits}/${l.hitL10.games}`,
+    season: `${l.hitSeason.hits}/${l.hitSeason.games}`,
+    h2h: l.h2h.games ? `${l.h2h.hits}/${l.h2h.games}` : 'none',
+    streak: l.streak,
+    reasons: l.reasons,
+    changes: l.flags,
+  };
+}
+
+async function runTool(name: string, input: Input, userId: string, built: (Ticket & { id: string })[]): Promise<unknown> {
+  const sport = (input.sport as Sport) ?? 'nba';
+  if (name === 'get_record') return getRecord(userId);
+  if (name === 'get_official_picks') {
+    const { slateDate } = await getPool(sport);
+    const rows = await getOfficialTickets(sport, slateDate ?? etDate());
+    return rows
+      .filter((t) => !input.tier || t.tier === input.tier)
+      .map((t) => ({
+        tier: TIERS[t.tier].label,
+        ticket: t.ticket_no,
+        odds: t.american_odds,
+        modelHit: Math.round(Number(t.model_prob) * 1000) / 10,
+        status: t.status,
+        summary: t.summary,
+        legs: (t.legs ?? []).map((l) => ({ pick: l.selection, price: l.price, model: Math.round(Number(l.model_prob) * 100), result: l.result, reasons: l.reasons, changes: l.flags })),
+      }));
+  }
+  const { legs: pool, slateDate } = await getPool(sport);
+  if (!pool.length) return { error: `No ${sport.toUpperCase()} lines analysed yet today.` };
+  const req = toRequest(input);
+  if (name === 'search_lines') {
+    const sorted = filterPool(pool, req)
+      .filter((l) => l.edge > -0.02)
+      .sort((a, b) => {
+        const s = req.sort ?? 'probability';
+        if (s === 'edge') return b.edge - a.edge;
+        if (s === 'payout') return b.ev - a.ev;
+        if (s === 'streak') return b.streak - a.streak;
+        return b.modelProb - a.modelProb;
+      });
+    return { slateDate, count: sorted.length, lines: sorted.slice(0, Number(input.limit ?? 12)).map(brief) };
+  }
+  if (name === 'streak_board') {
+    return streakBoard(pool, req, Number(input.limit ?? 10)).map((s) => ({
+      best: brief(s.best),
+      safest: { pick: s.safest.selection, price: s.safest.price, streak: s.safest.streak },
+      main: s.main ? { pick: s.main.selection, price: s.main.price, L10: `${s.main.hitL10.hits}/${s.main.hitL10.games}` } : null,
+    }));
+  }
+  if (name === 'get_ladder') {
+    return ladderFor(pool, String(input.subject), String(input.stat_key)).map(brief);
+  }
+  if (name === 'build_ticket') {
+    const t = buildCustomTicket(sport, pool, req);
+    if (!t) return { error: 'No legs match those filters with a positive edge today. Loosen a filter (streak, odds range, line types).' };
+    const id = await saveTailored(userId, t, 'assistant', req);
+    built.push({ ...t, id });
+    return { tracked: true, id, odds: t.americanOdds, modelHit: Math.round(t.modelProb * 1000) / 10, legs: t.legs.map(brief) };
+  }
+  return { error: `Unknown tool ${name}` };
+}
+
+function systemPrompt(): string {
+  return `You are the AltEdge assistant inside a sports betting research app (NBA and NFL). Today is ${etDate()} (US Eastern).
+
+What the app does:
+- Every day it pulls live main and alternate lines (spreads, moneylines, game totals, team totals, player props) from US sportsbooks and scores each line against the last 2 seasons of data: recent form, streaks, head-to-head results, opponent defense, home/road splits, rest and injuries.
+- Official picks: 2 tickets per tier. Super Safe (1-2 legs), Safe (3-5), Risky (6-9), Very Risky (10+). Found on the Picks tab; tap a leg for its reasoning.
+- Build tab: users choose the line types, main vs alt, streak length, odds range and legs, and get a tailored ticket. Streak board and line ladder live there too.
+- Record tab: every official and tailored ticket is graded automatically after games end. The official record is public; a member's own builds are private to them.
+- Feed: members can post tickets they built in the app (only before the games start) to their profile; results turn green or red automatically. Others can like, comment and follow. Outside picks can't be posted.
+- Settings: profile (username, photo, bio), membership and billing (Manage billing to change plan or cancel).
+- Some legs are "Model lines": no sportsbook price was pulled, so the app shows the minimum price worth taking. Tell users to check their own sportsbook and only take it at that price or better.
+
+How to help:
+- Explain picks using the reasons and numbers the tools return. Model % is the engine's estimated hit chance; edge is model % minus the book's implied %.
+- When a user describes what they want (sport, stats, streaks, risk, number of legs), call build_ticket. It is tracked automatically; say so briefly.
+- For questions the tools can't answer (a specific player-vs-player history, splits not in the data), use web_search; StatMuse is good for natural-language stat questions. Mention the source.
+- Use only numbers from tools or search results. Never invent stats, lines or odds.
+- Be honest about risk: parlays multiply the book's margin, long parlays usually lose, streaks end, and no pick is guaranteed. Never tell anyone to bet more than they can afford to lose. If someone seems to be chasing losses or in trouble, point them to the National Problem Gambling Helpline: call or text 1-800-MY-RESET (Florida: 888-ADMIT-IT).
+- Keep replies short and mobile-friendly: lead with the answer, then a few bullets.`;
+}
+
+export async function chat(history: ChatMessage[], userId: string): Promise<AssistantReply> {
+  if (!process.env.ANTHROPIC_API_KEY) return { text: 'The assistant is not configured yet (ANTHROPIC_API_KEY missing).', tickets: [] };
+  const built: (Ticket & { id: string })[] = [];
+  const messages: Message[] = history
+    .slice(-12)
+    .map((m) => ({ role: m.role, content: m.content }));
+
+  for (let turn = 0; turn < 8; turn++) {
+    const res = await claude({
+      max_tokens: 1800,
+      system: systemPrompt(),
+      tools: TOOLS,
+      messages,
+    });
+    messages.push({ role: 'assistant', content: res.content });
+
+    if (res.stop_reason === 'pause_turn') continue; // long web search: send it back to continue
+    if (res.stop_reason !== 'tool_use') {
+      return { text: textOf(res.content) || 'Done.', tickets: built };
+    }
+
+    const results: Block[] = [];
+    for (const block of res.content) {
+      if (block.type !== 'tool_use') continue;
+      const use = block as { id: string; name: string; input: Input };
+      let content: string;
+      try {
+        content = JSON.stringify(await runTool(use.name, use.input, userId, built));
+      } catch (e) {
+        content = JSON.stringify({ error: e instanceof Error ? e.message : String(e) });
+      }
+      results.push({ type: 'tool_result', tool_use_id: use.id, content });
+    }
+    messages.push({ role: 'user', content: results });
+  }
+  return { text: 'That took too many steps. Try a narrower question.', tickets: built };
+}

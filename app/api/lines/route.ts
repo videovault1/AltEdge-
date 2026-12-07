@@ -1,0 +1,48 @@
+import { NextResponse } from 'next/server';
+import { apiViewer } from '@/lib/auth';
+import { getPool } from '@/lib/db';
+import { filterPool, ladderFor, streakBoard, type CustomRequest } from '@/lib/engine/tiers';
+import { legFromCandidate } from '@/lib/view';
+import type { Sport } from '@/lib/engine/types';
+
+export const dynamic = 'force-dynamic';
+
+/** GET /api/lines?sport=nba&mode=streaks|ladder|search&q={json filters}&subject=&stat= */
+export async function GET(req: Request) {
+  const viewer = await apiViewer();
+  if (!viewer) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
+  const url = new URL(req.url);
+  const sport: Sport = url.searchParams.get('sport') === 'nfl' ? 'nfl' : 'nba';
+  const mode = url.searchParams.get('mode') ?? 'streaks';
+  let filters: Partial<CustomRequest> = {};
+  try {
+    filters = JSON.parse(url.searchParams.get('q') ?? '{}');
+  } catch {
+    filters = {};
+  }
+  const { legs: pool, slateDate, generatedAt } = await getPool(sport);
+  const meta = { slateDate, generatedAt, total: pool.length };
+
+  if (mode === 'ladder') {
+    const subject = url.searchParams.get('subject') ?? '';
+    const stat = url.searchParams.get('stat') ?? '';
+    return NextResponse.json({ ...meta, ladder: ladderFor(pool, subject, stat).map(legFromCandidate) });
+  }
+  if (mode === 'search') {
+    const legs = filterPool(pool, filters)
+      .filter((l) => l.edge > 0)
+      .sort((a, b) => b.modelProb + b.edge - (a.modelProb + a.edge))
+      .slice(0, 50);
+    return NextResponse.json({ ...meta, legs: legs.map(legFromCandidate) });
+  }
+  const items = streakBoard(pool, filters, 40).map((s) => ({
+    key: s.key,
+    subject: s.subject,
+    statKey: s.statKey,
+    matchup: s.matchup,
+    best: legFromCandidate(s.best),
+    safest: legFromCandidate(s.safest),
+    main: s.main ? legFromCandidate(s.main) : null,
+  }));
+  return NextResponse.json({ ...meta, items });
+}

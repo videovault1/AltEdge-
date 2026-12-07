@@ -1,0 +1,365 @@
+// Reads and writes for slates, tickets and legs (server only, service-role client).
+import { createHash } from 'node:crypto';
+import type { CandidateLeg, Sport, Ticket, Tier } from './engine/types';
+import { supabaseAdmin } from './supabase/server';
+import { etDate } from './time';
+
+export interface LegRow {
+  id: string;
+  ticket_id: string;
+  position: number;
+  sport: Sport;
+  odds_event_id: string;
+  espn_event_id: string | null;
+  commence_time: string;
+  matchup: string;
+  home_team: { espnId: string; name: string; abbr: string };
+  away_team: { espnId: string; name: string; abbr: string };
+  market_key: string;
+  market_label: string;
+  selection: string;
+  line_type: string;
+  subject_type: 'team' | 'game' | 'player';
+  subject_name: string;
+  subject_espn_id: string | null;
+  stat_key: string;
+  side: 'Over' | 'Under';
+  line: number;
+  price: number;
+  book: string;
+  pricing: 'book' | 'model';
+  model_prob: number;
+  implied_prob: number;
+  edge: number;
+  projection: number;
+  streak: number;
+  hit_l10: string;
+  h2h: string;
+  reasons: string[];
+  flags: string[];
+  result: 'pending' | 'won' | 'lost' | 'push' | 'void';
+  actual: number | null;
+}
+
+export interface TicketRow {
+  id: string;
+  source: 'official' | 'tailored';
+  origin: string | null;
+  user_id: string | null;
+  slate_date: string;
+  sport: Sport;
+  tier: Tier;
+  ticket_no: number;
+  legs_count: number;
+  american_odds: number;
+  decimal_odds: number;
+  model_prob: number;
+  implied_prob: number;
+  edge: number;
+  summary: string | null;
+  request: unknown;
+  status: 'pending' | 'won' | 'lost' | 'push';
+  settled_decimal: number | null;
+  created_at: string;
+  legs?: LegRow[];
+}
+
+function legToRow(l: CandidateLeg, ticketId: string, position: number) {
+  return {
+    ticket_id: ticketId,
+    position,
+    sport: l.sport,
+    odds_event_id: l.oddsEventId,
+    espn_event_id: l.espnEventId ?? null,
+    commence_time: l.commenceTime,
+    matchup: l.matchup,
+    home_team: { espnId: l.homeTeam.espnId, name: l.homeTeam.name, abbr: l.homeTeam.abbr },
+    away_team: { espnId: l.awayTeam.espnId, name: l.awayTeam.name, abbr: l.awayTeam.abbr },
+    market_key: l.marketKey,
+    market_label: l.marketLabel,
+    selection: l.selection,
+    line_type: l.lineType,
+    subject_type: l.subjectType,
+    subject_name: l.subjectName,
+    subject_espn_id: l.subjectEspnId ?? null,
+    stat_key: l.statKey,
+    side: l.side,
+    line: l.line,
+    price: l.price,
+    book: l.book,
+    pricing: l.pricing,
+    model_prob: l.modelProb,
+    implied_prob: l.impliedProb,
+    edge: l.edge,
+    projection: l.projection,
+    streak: l.streak,
+    hit_l10: `${l.hitL10.hits}/${l.hitL10.games}`,
+    h2h: l.h2h.games ? `${l.h2h.hits}/${l.h2h.games}` : '',
+    reasons: l.reasons,
+    flags: l.flags,
+  };
+}
+
+function ticketFields(t: Ticket) {
+  return {
+    sport: t.sport,
+    tier: t.tier,
+    ticket_no: t.ticketNo,
+    legs_count: t.legs.length,
+    american_odds: t.americanOdds,
+    decimal_odds: t.decimalOdds,
+    model_prob: t.modelProb,
+    implied_prob: t.impliedProb,
+    edge: t.edge,
+  };
+}
+
+/** Saves the day's pool and official tickets. Tickets with a game already started are never replaced. */
+export async function saveSlate(
+  sport: Sport,
+  slateDate: string,
+  pool: CandidateLeg[],
+  tickets: Ticket[],
+  summaries: Map<string, string>,
+  notes: string[],
+  events: number,
+): Promise<{ saved: number; kept: boolean }> {
+  const sb = supabaseAdmin();
+  const { error: poolErr } = await sb
+    .from('slate_pool')
+    .upsert({ slate_date: slateDate, sport, legs: pool, events, notes, generated_at: new Date().toISOString() });
+  if (poolErr) throw poolErr;
+
+  const { data: existingData } = await sb
+    .from('tickets')
+    .select('id, legs(commence_time)')
+    .eq('source', 'official')
+    .eq('sport', sport)
+    .eq('slate_date', slateDate);
+  const existing = (existingData ?? []) as { id: string; legs?: { commence_time: string }[] }[];
+  const started = existing.some((t: { legs?: { commence_time: string }[] }) =>
+    (t.legs ?? []).some((l) => new Date(l.commence_time).getTime() < Date.now()),
+  );
+  if (started) return { saved: 0, kept: true };
+  if (existing.length) {
+    await sb.from('tickets').delete().in('id', existing.map((t: { id: string }) => t.id));
+  }
+
+  let saved = 0;
+  for (const t of tickets) {
+    const { data: row, error } = await sb
+      .from('tickets')
+      .insert({
+        source: 'official',
+        origin: 'engine',
+        slate_date: slateDate,
+        summary: summaries.get(`${t.tier}-${t.ticketNo}`) ?? null,
+        ...ticketFields(t),
+      })
+      .select('id')
+      .single();
+    if (error || !row) throw error ?? new Error('ticket insert failed');
+    const { error: legErr } = await sb.from('legs').insert(t.legs.map((l, i) => legToRow(l, row.id, i)));
+    if (legErr) throw legErr;
+    saved++;
+  }
+  return { saved, kept: false };
+}
+
+/** Logs a tailored suggestion so it is graded and tracked. Same legs, same user, same day = one row. */
+export async function saveTailored(
+  userId: string,
+  ticket: Ticket,
+  origin: 'builder' | 'assistant',
+  request: unknown,
+  summary?: string,
+): Promise<string> {
+  const sb = supabaseAdmin();
+  const slateDate = etDate();
+  const fingerprint = createHash('sha1')
+    .update(ticket.legs.map((l) => l.id).sort().join(';'))
+    .digest('hex');
+  const { data: found } = await sb
+    .from('tickets')
+    .select('id')
+    .eq('source', 'tailored')
+    .eq('user_id', userId)
+    .eq('slate_date', slateDate)
+    .eq('fingerprint', fingerprint)
+    .maybeSingle();
+  if (found) return found.id as string;
+  const { data: row, error } = await sb
+    .from('tickets')
+    .insert({ source: 'tailored', origin, user_id: userId, slate_date: slateDate, fingerprint, request, summary: summary ?? null, ...ticketFields(ticket) })
+    .select('id')
+    .single();
+  if (error || !row) throw error ?? new Error('ticket insert failed');
+  const { error: legErr } = await sb.from('legs').insert(ticket.legs.map((l, i) => legToRow(l, row.id, i)));
+  if (legErr) throw legErr;
+  return row.id as string;
+}
+
+type Pool = { legs: CandidateLeg[]; slateDate: string | null; generatedAt: string | null };
+const poolCache = new Map<Sport, { at: number; pool: Pool }>();
+
+/** Today's analysed pool for a sport (falls back to the latest slate). Cached for 2 minutes per instance. */
+export async function getPool(sport: Sport): Promise<Pool> {
+  const hit = poolCache.get(sport);
+  if (hit && Date.now() - hit.at < 120_000) return hit.pool;
+  const pool = await loadPool(sport);
+  poolCache.set(sport, { at: Date.now(), pool });
+  return pool;
+}
+
+async function loadPool(sport: Sport): Promise<Pool> {
+  const sb = supabaseAdmin();
+  const { data } = await sb
+    .from('slate_pool')
+    .select('slate_date, legs, generated_at')
+    .eq('sport', sport)
+    .lte('slate_date', etDate())
+    .order('slate_date', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (!data) return { legs: [], slateDate: null, generatedAt: null };
+  return { legs: data.legs as CandidateLeg[], slateDate: data.slate_date as string, generatedAt: data.generated_at as string };
+}
+
+/** Slate metadata without the (large) leg pool. */
+export async function getSlateMeta(sport: Sport): Promise<{ slateDate: string; generatedAt: string; events: number; notes: string[] } | null> {
+  const { data } = await supabaseAdmin()
+    .from('slate_pool')
+    .select('slate_date, generated_at, events, notes')
+    .eq('sport', sport)
+    .lte('slate_date', etDate())
+    .order('slate_date', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (!data) return null;
+  return { slateDate: data.slate_date as string, generatedAt: data.generated_at as string, events: Number(data.events ?? 0), notes: (data.notes as string[]) ?? [] };
+}
+
+export async function getOfficialTickets(sport: Sport, slateDate: string): Promise<TicketRow[]> {
+  const sb = supabaseAdmin();
+  const { data } = await sb
+    .from('tickets')
+    .select('*, legs(*)')
+    .eq('source', 'official')
+    .eq('sport', sport)
+    .eq('slate_date', slateDate)
+    .order('tier')
+    .order('ticket_no');
+  return sortLegs((data ?? []) as TicketRow[]);
+}
+
+export async function getUserTickets(userId: string, limit = 30): Promise<(TicketRow & { posted?: boolean })[]> {
+  const sb = supabaseAdmin();
+  const { data } = await sb
+    .from('tickets')
+    .select('*, legs(*)')
+    .eq('source', 'tailored')
+    .eq('user_id', userId)
+    .order('created_at', { ascending: false })
+    .limit(limit);
+  const rows = sortLegs((data ?? []) as TicketRow[]) as (TicketRow & { posted?: boolean })[];
+  if (rows.length) {
+    const { data: posts } = await sb.from('posts').select('ticket_id').in('ticket_id', rows.map((r) => r.id));
+    const posted = new Set(((posts ?? []) as { ticket_id: string }[]).map((p) => p.ticket_id));
+    rows.forEach((r) => (r.posted = posted.has(r.id)));
+  }
+  return rows;
+}
+
+export async function getRecentOfficial(limit = 40): Promise<TicketRow[]> {
+  const sb = supabaseAdmin();
+  const { data } = await sb
+    .from('tickets')
+    .select('*, legs(*)')
+    .eq('source', 'official')
+    .neq('status', 'pending')
+    .order('slate_date', { ascending: false })
+    .limit(limit);
+  return sortLegs((data ?? []) as TicketRow[]);
+}
+
+function sortLegs(rows: TicketRow[]): TicketRow[] {
+  for (const r of rows) r.legs?.sort((a, b) => a.position - b.position);
+  return rows;
+}
+
+export interface RecordLine {
+  key: string;
+  won: number;
+  lost: number;
+  push: number;
+  pending: number;
+  units: number; // 1 unit staked per ticket
+  roi: number;
+}
+
+export function tally(key: string, rows: { status: string; settled_decimal: number | null; decimal_odds: number }[]): RecordLine {
+  const r: RecordLine = { key, won: 0, lost: 0, push: 0, pending: 0, units: 0, roi: 0 };
+  for (const t of rows) {
+    if (t.status === 'won') {
+      r.won++;
+      r.units += Number(t.settled_decimal ?? t.decimal_odds) - 1;
+    } else if (t.status === 'lost') {
+      r.lost++;
+      r.units -= 1;
+    } else if (t.status === 'push') r.push++;
+    else r.pending++;
+  }
+  const staked = r.won + r.lost;
+  r.roi = staked ? r.units / staked : 0;
+  return r;
+}
+
+/** Pick tracking: tickets by tier and source, plus leg hit rate by line type. */
+export async function getRecord(userId?: string) {
+  const sb = supabaseAdmin();
+  const { data: tickets } = await sb
+    .from('tickets')
+    .select('id, source, user_id, tier, status, settled_decimal, decimal_odds, origin')
+    .limit(10000);
+  const all = (tickets ?? []) as { id: string; source: string; user_id: string | null; tier: string; status: string; settled_decimal: number | null; decimal_odds: number; origin: string | null }[];
+  const official = all.filter((t) => t.source === 'official');
+  const tailored = all.filter((t) => t.source === 'tailored');
+  const byTier = (['super_safe', 'safe', 'risky', 'very_risky'] as const).map((tier) =>
+    tally(tier, official.filter((t) => t.tier === tier)),
+  );
+
+  const { data: legs } = await sb
+    .from('legs')
+    .select('stat_key, line_type, result, ticket_id')
+    .in('result', ['won', 'lost'])
+    .limit(20000);
+  const officialIds = new Set(official.map((t) => t.id));
+  const byStat = new Map<string, { won: number; lost: number }>();
+  for (const l of (legs ?? []) as { stat_key: string; line_type: string; result: string; ticket_id: string }[]) {
+    if (!officialIds.has(l.ticket_id)) continue;
+    const k = `${l.stat_key}|${l.line_type}`;
+    const v = byStat.get(k) ?? { won: 0, lost: 0 };
+    if (l.result === 'won') v.won++;
+    else v.lost++;
+    byStat.set(k, v);
+  }
+
+  return {
+    byTier,
+    officialTotal: tally('official', official),
+    // Custom picks are private: only the owner's own record is ever returned.
+    tailoredMine: userId ? tally('mine', tailored.filter((t) => t.user_id === userId)) : undefined,
+    legStats: [...byStat.entries()]
+      .map(([k, v]) => ({ statKey: k.split('|')[0], lineType: k.split('|')[1], ...v }))
+      .sort((a, b) => b.won + b.lost - (a.won + a.lost)),
+  };
+}
+
+export async function setState(key: string, value: unknown) {
+  await supabaseAdmin().from('app_state').upsert({ key, value, updated_at: new Date().toISOString() });
+}
+
+export async function getState<T>(key: string): Promise<T | null> {
+  const { data } = await supabaseAdmin().from('app_state').select('value').eq('key', key).maybeSingle();
+  return (data?.value as T) ?? null;
+}

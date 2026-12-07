@@ -1,0 +1,343 @@
+'use client';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { LINE_CHOICES } from '@/lib/data/markets';
+import { TIERS, tierForLegs, type CustomRequest, type SortMode } from '@/lib/engine/tiers';
+import { americanToDecimal, decimalToAmerican } from '@/lib/engine/math';
+import { STAT_LABELS } from '@/lib/engine/types';
+import { fmtOdds, fmtPct, type LegView, type TicketView } from '@/lib/view';
+import { Leg, TicketCard } from './TicketCard';
+
+type Sport = 'nba' | 'nfl';
+type Tab = 'build' | 'streaks' | 'ladder' | 'slip';
+
+interface StreakRow {
+  key: string;
+  subject: string;
+  statKey: string;
+  matchup: string;
+  best: LegView;
+  safest: LegView;
+  main: LegView | null;
+}
+
+const ODDS: Record<string, { label: string; range: Partial<CustomRequest> }> = {
+  any: { label: 'Any', range: {} },
+  chalk: { label: 'Chalk', range: { maxPrice: -150 } },
+  even: { label: 'Near even', range: { minPrice: -160, maxPrice: 160 } },
+  plus: { label: 'Plus money', range: { minPrice: 100 } },
+};
+
+const SORTS: { key: SortMode; label: string }[] = [
+  { key: 'probability', label: 'Most likely' },
+  { key: 'edge', label: 'Best value' },
+  { key: 'payout', label: 'Biggest payout' },
+  { key: 'streak', label: 'Hottest streaks' },
+];
+
+function Seg<T extends string | number>({ value, options, onChange }: { value: T; options: { v: T; label: string }[]; onChange: (v: T) => void }) {
+  return (
+    <div className="seg small">
+      {options.map((o) => (
+        <button type="button" key={String(o.v)} className={o.v === value ? 'on' : ''} onClick={() => onChange(o.v)}>
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function Builder() {
+  const [tab, setTab] = useState<Tab>('build');
+  const [sport, setSport] = useState<Sport>('nba');
+  const [stats, setStats] = useState<string[]>([]);
+  const [lineType, setLineType] = useState<'both' | 'main' | 'alt'>('both');
+  const [side, setSide] = useState<'any' | 'Over' | 'Under'>('any');
+  const [legs, setLegs] = useState(3);
+  const [sort, setSort] = useState<SortMode>('probability');
+  const [minStreak, setMinStreak] = useState(0);
+  const [h2h, setH2h] = useState(false);
+  const [odds, setOdds] = useState('any');
+  const [who, setWho] = useState('');
+
+  const [ticket, setTicket] = useState<TicketView | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [streaks, setStreaks] = useState<StreakRow[] | null>(null);
+  const [ladder, setLadder] = useState<{ subject: string; stat: string; rows: LegView[] } | null>(null);
+  const [ladderQuery, setLadderQuery] = useState({ subject: '', stat: 'points' });
+  const [slip, setSlip] = useState<LegView[]>([]);
+
+  const filters = useMemo<Partial<CustomRequest>>(() => {
+    const search = who
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    return {
+      statKeys: stats.length ? stats : undefined,
+      lineTypes: lineType === 'both' ? undefined : [lineType],
+      side: side === 'any' ? undefined : side,
+      minStreak: minStreak || undefined,
+      minH2H: h2h ? 0.7 : undefined,
+      search: search.length ? search : undefined,
+      ...ODDS[odds].range,
+    };
+  }, [stats, lineType, side, minStreak, h2h, odds, who]);
+
+  // Switching sport resets sport-specific choices.
+  useEffect(() => {
+    setStats([]);
+    setTicket(null);
+    setStreaks(null);
+    setLadder(null);
+    setSlip([]);
+    setLadderQuery({ subject: '', stat: sport === 'nba' ? 'points' : 'pass_yds' });
+  }, [sport]);
+
+  async function build(legIds?: string[]) {
+    setBusy(true);
+    setErr(null);
+    setTicket(null);
+    try {
+      const res = await fetch('/api/build', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ sport, request: legIds ? { legs: legIds.length, legIds } : { ...filters, legs, sort } }),
+      });
+      const data = await res.json();
+      if (!res.ok) setErr(data.error ?? 'Something went wrong');
+      else {
+        setTicket(data.ticket);
+        if (data.short) setErr(`Only ${data.ticket.legs.length} legs matched with an edge. Loosen a filter for more.`);
+        if (legIds) setSlip([]);
+      }
+    } catch {
+      setErr('Network error');
+    }
+    setBusy(false);
+  }
+
+  const loadStreaks = useCallback(async () => {
+    setBusy(true);
+    setErr(null);
+    const q = encodeURIComponent(JSON.stringify({ ...filters, minStreak: minStreak || 3 }));
+    const res = await fetch(`/api/lines?sport=${sport}&mode=streaks&q=${q}`);
+    const data = await res.json();
+    if (!res.ok) setErr(data.error ?? 'Could not load streaks');
+    else setStreaks(data.items ?? []);
+    setBusy(false);
+  }, [filters, minStreak, sport]);
+
+  async function openLadder(subject: string, stat: string) {
+    setTab('ladder');
+    setLadderQuery({ subject, stat });
+    setBusy(true);
+    const res = await fetch(`/api/lines?sport=${sport}&mode=ladder&subject=${encodeURIComponent(subject)}&stat=${stat}`);
+    const data = await res.json();
+    setLadder({ subject, stat, rows: data.ladder ?? [] });
+    setBusy(false);
+  }
+
+  useEffect(() => {
+    if (tab === 'streaks' && streaks === null) void loadStreaks();
+  }, [tab, streaks, loadStreaks]);
+
+  function toggleSlip(l: LegView) {
+    if (!l.id) return;
+    setSlip((s) => (s.some((x) => x.id === l.id) ? s.filter((x) => x.id !== l.id) : [...s, l].slice(0, 15)));
+  }
+  const inSlip = (l: LegView) => slip.some((x) => x.id === l.id);
+  const slipDecimal = slip.reduce((d, l) => d * americanToDecimal(l.price), 1);
+  const slipProb = slip.reduce((p, l) => p * l.modelProb, 1);
+
+  const choices = LINE_CHOICES[sport];
+  const tier = TIERS[tierForLegs(legs)];
+
+  const filterPanel = (
+    <div className="card stack tight">
+      <label className="lbl">Line types {stats.length ? `(${stats.length})` : '(all)'}</label>
+      {['Game', 'Player'].map((g) => (
+        <div className="chipset" key={g}>
+          {choices
+            .filter((c) => c.group === g)
+            .map((c) => (
+              <button
+                type="button"
+                key={c.statKey}
+                className={`pick ${stats.includes(c.statKey) ? 'on' : ''}`}
+                onClick={() => setStats((s) => (s.includes(c.statKey) ? s.filter((x) => x !== c.statKey) : [...s, c.statKey]))}
+              >
+                {c.label}
+              </button>
+            ))}
+        </div>
+      ))}
+      <label className="lbl">Lines</label>
+      <Seg value={lineType} onChange={setLineType} options={[{ v: 'both', label: 'Main + Alt' }, { v: 'main', label: 'Main only' }, { v: 'alt', label: 'Alt only' }]} />
+      <label className="lbl">Side</label>
+      <Seg value={side} onChange={setSide} options={[{ v: 'any', label: 'Any' }, { v: 'Over', label: 'Overs' }, { v: 'Under', label: 'Unders' }]} />
+      <label className="lbl">Active streak</label>
+      <Seg value={minStreak} onChange={setMinStreak} options={[{ v: 0, label: 'Any' }, { v: 3, label: '3+' }, { v: 5, label: '5+' }, { v: 7, label: '7+' }]} />
+      <label className="lbl">Odds per leg</label>
+      <Seg value={odds} onChange={setOdds} options={Object.entries(ODDS).map(([v, o]) => ({ v, label: o.label }))} />
+      <label className="toggle">
+        <input type="checkbox" checked={h2h} onChange={(e) => setH2h(e.target.checked)} /> Owns the matchup (hit 70%+ vs this opponent)
+      </label>
+      <input placeholder="Team or player (comma separated, optional)" value={who} onChange={(e) => setWho(e.target.value)} />
+    </div>
+  );
+
+  return (
+    <div className="stack">
+      <div className="seg">
+        {(['nba', 'nfl'] as const).map((s) => (
+          <button type="button" key={s} className={s === sport ? 'on' : ''} onClick={() => setSport(s)}>
+            {s.toUpperCase()}
+          </button>
+        ))}
+      </div>
+      <div className="tabs">
+        {(
+          [
+            ['build', 'Build'],
+            ['streaks', 'Streak board'],
+            ['ladder', 'Line ladder'],
+            ['slip', `My slip${slip.length ? ` (${slip.length})` : ''}`],
+          ] as [Tab, string][]
+        ).map(([k, label]) => (
+          <button type="button" key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {(tab === 'build' || tab === 'streaks') && filterPanel}
+
+      {tab === 'build' && (
+        <>
+          <div className="card stack tight">
+            <label className="lbl">
+              Legs: <strong>{legs}</strong> <span className="muted">· {tier.label}</span>
+            </label>
+            <input type="range" min={1} max={15} value={legs} onChange={(e) => setLegs(Number(e.target.value))} />
+            <label className="lbl">Optimize for</label>
+            <Seg value={sort} onChange={setSort} options={SORTS.map((s) => ({ v: s.key, label: s.label }))} />
+          </div>
+          <button type="button" className="btn primary big" disabled={busy} onClick={() => build()}>
+            {busy ? 'Crunching…' : 'Build my ticket'}
+          </button>
+        </>
+      )}
+
+      {tab === 'streaks' && (
+        <>
+          <button type="button" className="btn" disabled={busy} onClick={loadStreaks}>
+            {busy ? 'Loading…' : 'Refresh streak board'}
+          </button>
+          {streaks?.length === 0 && <div className="empty">No active streaks match those filters with a positive edge.</div>}
+          {streaks?.map((s) => (
+            <div className="card streak" key={s.key}>
+              <div className="streak-head">
+                <strong>{s.subject === 'Game' ? s.matchup : s.subject}</strong>
+                <span className="muted">
+                  {STAT_LABELS[s.statKey] ?? s.statKey} · {s.matchup}
+                </span>
+              </div>
+              <StreakLine tag="Best payout" hot l={s.best} onAdd={toggleSlip} added={inSlip(s.best)} />
+              {s.safest.id !== s.best.id && <StreakLine tag="Safest" l={s.safest} onAdd={toggleSlip} added={inSlip(s.safest)} />}
+              {s.main && s.main.id !== s.best.id && s.main.id !== s.safest.id && <StreakLine tag="Main line" l={s.main} onAdd={toggleSlip} added={inSlip(s.main)} />}
+              <button type="button" className="link" onClick={() => openLadder(s.subject, s.statKey)}>
+                Full ladder
+              </button>
+            </div>
+          ))}
+        </>
+      )}
+
+      {tab === 'ladder' && (
+        <>
+          <div className="card stack tight">
+            <input
+              placeholder={sport === 'nba' ? 'Player or team, e.g. Jalen Brunson' : 'Player or team, e.g. Josh Allen'}
+              value={ladderQuery.subject}
+              onChange={(e) => setLadderQuery({ ...ladderQuery, subject: e.target.value })}
+            />
+            <select value={ladderQuery.stat} onChange={(e) => setLadderQuery({ ...ladderQuery, stat: e.target.value })}>
+              {choices.map((c) => (
+                <option key={c.statKey} value={c.statKey}>
+                  {c.label}
+                </option>
+              ))}
+            </select>
+            <p className="muted small">Team totals and spreads: use the full team name. Game totals: type Game.</p>
+            <button type="button" className="btn" disabled={busy || !ladderQuery.subject} onClick={() => openLadder(ladderQuery.subject, ladderQuery.stat)}>
+              Show the ladder
+            </button>
+          </div>
+          {ladder && (
+            <div className="stack">
+              <h3>
+                {ladder.subject} · {STAT_LABELS[ladder.stat] ?? ladder.stat}
+              </h3>
+              {ladder.rows.length === 0 && <div className="empty">No lines found today. Check the spelling, or this market isn&apos;t posted yet.</div>}
+              <ul className="legs">
+                {ladder.rows.map((l) => (
+                  <Leg key={l.id} l={l} action={{ on: inSlip(l), onClick: () => toggleSlip(l) }} />
+                ))}
+              </ul>
+            </div>
+          )}
+        </>
+      )}
+
+      {tab === 'slip' && (
+        <div className="stack">
+          {slip.length === 0 ? (
+            <div className="empty">Tap + on any line in the Streak board or Line ladder to hand-pick your own ticket. The model grades it and tracks it.</div>
+          ) : (
+            <>
+              <div className="card">
+                <div className="row between">
+                  <strong>
+                    {slip.length} legs · {fmtOdds(decimalToAmerican(slipDecimal))}
+                  </strong>
+                  <span className="muted">model {fmtPct(slipProb, slipProb < 0.1 ? 1 : 0)}</span>
+                </div>
+              </div>
+              <ul className="legs">
+                {slip.map((l) => (
+                  <Leg key={l.id} l={l} action={{ on: true, onClick: () => toggleSlip(l) }} />
+                ))}
+              </ul>
+              <button type="button" className="btn primary big" disabled={busy} onClick={() => build(slip.map((l) => l.id!).filter(Boolean))}>
+                {busy ? 'Saving…' : 'Track this slip'}
+              </button>
+            </>
+          )}
+        </div>
+      )}
+
+      {err && <p className="notice">{err}</p>}
+      {ticket && <TicketCard t={ticket} title={`Your ${TIERS[ticket.tier].label} ticket`} />}
+    </div>
+  );
+}
+
+function StreakLine({ tag, l, hot, onAdd, added }: { tag: string; l: LegView; hot?: boolean; onAdd: (l: LegView) => void; added: boolean }) {
+  return (
+    <div className="streak-row">
+      <span className={`tag ${hot ? 'hot' : ''}`}>{tag}</span>
+      <div className="grow">
+        <div>
+          {l.selection} <strong>{fmtOdds(l.price)}</strong>
+        </div>
+        <div className="muted small">
+          {l.streak} straight · L10 {l.hitL10}
+          {l.h2h ? ` · H2H ${l.h2h}` : ''} · model {fmtPct(l.modelProb)} · edge {(l.edge * 100).toFixed(1)}%
+        </div>
+      </div>
+      <button type="button" className={`add ${added ? 'on' : ''}`} onClick={() => onAdd(l)} aria-label="Add to slip">
+        {added ? '✓' : '+'}
+      </button>
+    </div>
+  );
+}

@@ -1,0 +1,30 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "commonjs",
+    "moduleResolution": "node",
+    "ignoreDeprecations": "6.0",
+    "strict": true,
+    "outDir": ".engine-test",
+    "rootDir": ".",
+    "skipLibCheck": true,
+    "lib": [
+      "ES2022",
+      "DOM"
+    ],
+    "types": [
+      "node"
+    ],
+    "typeRoots": [
+      "/opt/node-tools/node_modules/@types"
+    ]
+  },
+  "include": [
+    "lib/engine/**/*.ts",
+    "lib/data/**/*.ts",
+    "lib/pipeline/context.ts",
+    "lib/access.ts",
+    "lib/stripe-core.ts",
+    "tests/**/*.ts"
+  ]
+}

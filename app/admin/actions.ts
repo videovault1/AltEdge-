@@ -1,0 +1,60 @@
+'use server';
+import { revalidatePath } from 'next/cache';
+import { requireAdmin } from '@/lib/auth';
+import { supabaseAdmin } from '@/lib/supabase/server';
+import { generateSlate } from '@/lib/pipeline/generate';
+import { gradePending } from '@/lib/pipeline/grade';
+import { setState } from '@/lib/db';
+
+/** standard = trial/paid as normal, comped = free access, banned = no access. */
+export async function setAccess(formData: FormData) {
+  await requireAdmin();
+  const id = String(formData.get('id') ?? '');
+  const access = String(formData.get('access') ?? '');
+  if (!id || !['standard', 'comped', 'banned'].includes(access)) return;
+  await supabaseAdmin().from('profiles').update({ access }).eq('id', id);
+  revalidatePath('/admin');
+}
+
+/** Pre-approve an email: free access the moment they sign up (or right away if they already have). */
+export async function addAllowlist(formData: FormData) {
+  await requireAdmin();
+  const email = String(formData.get('email') ?? '').trim().toLowerCase();
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return;
+  const sb = supabaseAdmin();
+  await sb.from('allowlist').upsert({ email, note: String(formData.get('note') ?? '') || null });
+  await sb.from('profiles').update({ access: 'comped' }).eq('email', email).neq('access', 'banned');
+  revalidatePath('/admin');
+}
+
+export async function removeAllowlist(formData: FormData) {
+  await requireAdmin();
+  const email = String(formData.get('email') ?? '');
+  const sb = supabaseAdmin();
+  await sb.from('allowlist').delete().eq('email', email);
+  await sb.from('profiles').update({ access: 'standard' }).eq('email', email).eq('access', 'comped');
+  revalidatePath('/admin');
+}
+
+export async function runGenerate(formData: FormData) {
+  await requireAdmin();
+  const sport = formData.get('sport') === 'nfl' ? 'nfl' : 'nba';
+  try {
+    await generateSlate(sport);
+  } catch (e) {
+    await setState(`last_generate_${sport}`, { at: new Date().toISOString(), errors: [e instanceof Error ? e.message : String(e)] });
+  }
+  revalidatePath('/admin');
+  revalidatePath('/picks');
+}
+
+export async function runGrade() {
+  await requireAdmin();
+  try {
+    await gradePending();
+  } catch (e) {
+    await setState('last_grade', { at: new Date().toISOString(), errors: [e instanceof Error ? e.message : String(e)] });
+  }
+  revalidatePath('/admin');
+  revalidatePath('/record');
+}

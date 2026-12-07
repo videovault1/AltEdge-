@@ -1,0 +1,7 @@
+{
+  "crons": [
+    { "path": "/api/cron/generate?sport=nfl", "schedule": "15 15 * * *" },
+    { "path": "/api/cron/generate?sport=nba", "schedule": "0 17 * * *" },
+    { "path": "/api/cron/grade", "schedule": "0 9 * * *" }
+  ]
+}

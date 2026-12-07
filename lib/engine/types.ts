@@ -1,0 +1,182 @@
+// Core types shared by the data layer, the engine and the UI.
+
+export type Sport = 'nba' | 'nfl';
+export type Tier = 'super_safe' | 'safe' | 'risky' | 'very_risky';
+export type Side = 'Over' | 'Under';
+export type SubjectType = 'team' | 'game' | 'player';
+export type RiskClass = 'anchor' | 'core' | 'value' | 'longshot';
+export type LineType = 'main' | 'alt';
+
+export interface TeamRef {
+  espnId: string;
+  name: string; // full display name, e.g. "Los Angeles Lakers"
+  abbr: string;
+}
+
+/** One past game for one subject (team, game total or player). */
+export interface GameLogEntry {
+  eventId: string;
+  date: string; // ISO
+  season: number;
+  opponentId: string;
+  opponentName: string;
+  home: boolean;
+  value: number; // the stat being studied in this game
+  minutes?: number; // players only (NBA)
+}
+
+/** A single offered price for one side of one line at one sportsbook. */
+export interface OutcomePrice {
+  book: string;
+  price: number; // American odds
+  opposingPrice?: number; // the other side at the same point and book, if offered
+}
+
+/** One side of one line, with prices from every book that offers it. */
+export interface MarketLine {
+  marketKey: string; // The Odds API market key
+  subjectType: SubjectType;
+  subjectName: string; // team name, player name, or "Game"
+  statKey: string; // see STAT_LABELS
+  side: Side;
+  point: number;
+  prices: OutcomePrice[];
+  /** No sportsbook price: the engine prices it from its own probability (free data mode). */
+  modelPriced?: boolean;
+  lineType?: LineType;
+}
+
+export interface InjuryNote {
+  player: string;
+  teamId: string;
+  status: string; // Out, Doubtful, Questionable, Day-To-Day
+  detail?: string;
+}
+
+/** Everything the engine knows about one subject going into one game. */
+export interface SubjectContext {
+  history: GameLogEntry[]; // newest first, last ~2 seasons
+  team: TeamRef; // the subject's team (for game totals: the home team)
+  opponent: TeamRef;
+  isHome: boolean;
+  currentSeason: number;
+  /** Opponent's blended average scoring margin (strength), used for spreads / moneyline. */
+  oppNet?: number;
+  /** Opponent's recent points allowed vs league average (defense / pace proxy). */
+  oppDefense?: { allowedAvg: number; leagueAvg: number; games: number };
+  restDays?: number;
+  /** Additive adjustment to the projection from changed variables (injuries etc). */
+  projectionAdj?: number;
+  adjNotes?: string[];
+  /** For game totals: the second team's history of game-total points. */
+  secondaryHistory?: GameLogEntry[];
+}
+
+export interface HitCount {
+  hits: number;
+  games: number;
+}
+
+export interface CandidateLeg {
+  id: string;
+  sport: Sport;
+  oddsEventId: string;
+  espnEventId?: string;
+  commenceTime: string;
+  matchup: string; // "LAL @ DEN"
+  homeTeam: TeamRef;
+  awayTeam: TeamRef;
+  marketKey: string;
+  marketLabel: string; // "Lakers team total", "LeBron James points"
+  selection: string; // what the bettor clicks: "Lakers -5.5", "LeBron James Over 24.5 points"
+  lineType: LineType;
+  /** 'book' = a real sportsbook price; 'model' = target price (take it at this price or better). */
+  pricing: 'book' | 'model';
+  fairPrice?: number; // model legs: the no-margin fair price
+  subjectType: SubjectType;
+  subjectName: string;
+  subjectEspnId?: string; // athlete id for players, team id for team totals
+  statKey: string;
+  side: Side;
+  line: number;
+  mainLine?: number; // estimated standard line for this subject
+  price: number; // best American price across books
+  book: string;
+  impliedProb: number;
+  fairProb?: number; // de-vigged when both sides are offered
+  modelProb: number;
+  edge: number; // modelProb - impliedProb
+  ev: number; // expected return per $1
+  projection: number;
+  stdev: number;
+  sample: number;
+  hitL5: HitCount;
+  hitL10: HitCount;
+  hitSeason: HitCount;
+  h2h: HitCount & { avg?: number };
+  streak: number; // consecutive most-recent games clearing this line on this side
+  oppositeStreak: number; // consecutive games clearing on the other side
+  confidence: number; // 0..1, sample-size and stability driven
+  riskClass: RiskClass;
+  hiddenHitRate: boolean; // alt line with a hit rate well above its payout's implied odds
+  reasons: string[];
+  flags: string[]; // variables that changed (injuries, rest, venue)
+}
+
+export interface Ticket {
+  sport: Sport;
+  tier: Tier;
+  ticketNo: number;
+  legs: CandidateLeg[];
+  decimalOdds: number;
+  americanOdds: number;
+  modelProb: number;
+  impliedProb: number;
+  edge: number;
+  ev: number;
+}
+
+export const STAT_LABELS: Record<string, string> = {
+  margin: 'spread',
+  moneyline: 'moneyline',
+  team_points: 'team total',
+  game_points: 'game total',
+  points: 'points',
+  rebounds: 'rebounds',
+  assists: 'assists',
+  threes: '3-pointers made',
+  blocks: 'blocks',
+  steals: 'steals',
+  turnovers: 'turnovers',
+  pra: 'pts + reb + ast',
+  pr: 'pts + reb',
+  pa: 'pts + ast',
+  ra: 'reb + ast',
+  pass_yds: 'passing yards',
+  pass_tds: 'passing TDs',
+  pass_completions: 'completions',
+  pass_attempts: 'pass attempts',
+  pass_interceptions: 'interceptions thrown',
+  rush_yds: 'rushing yards',
+  rush_attempts: 'rush attempts',
+  receptions: 'receptions',
+  reception_yds: 'receiving yards',
+  rush_reception_yds: 'rush + rec yards',
+  pass_rush_yds: 'pass + rush yards',
+  pass_longest: 'longest completion',
+  rush_longest: 'longest rush',
+  reception_longest: 'longest reception',
+  anytime_td: 'anytime TD',
+};
+
+/** Count-type stats with small means, modelled as Poisson rather than normal. */
+export const COUNT_STATS = new Set([
+  'threes',
+  'blocks',
+  'steals',
+  'turnovers',
+  'pass_tds',
+  'pass_interceptions',
+  'receptions',
+  'anytime_td',
+]);

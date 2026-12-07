@@ -1,0 +1,114 @@
+'use client';
+import Link from 'next/link';
+import { useState, type FormEvent } from 'react';
+import { useRouter } from 'next/navigation';
+import { supabaseBrowser } from '@/lib/supabase/browser';
+import { TERMS_VERSION, TRIAL_HOURS } from '@/lib/config';
+
+export default function LoginPage() {
+  const router = useRouter();
+  const [mode, setMode] = useState<'in' | 'up'>('up');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [handle, setHandle] = useState('');
+  const [age, setAge] = useState(false);
+  const [terms, setTerms] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setMsg(null);
+    if (mode === 'up' && (!age || !terms)) {
+      setMsg('Please confirm you are 21+ and agree to the Terms & Disclaimer.');
+      return;
+    }
+    if (mode === 'up' && !/^[a-z0-9_]{3,20}$/.test(handle)) {
+      setMsg('Username: 3-20 letters, numbers or underscores.');
+      return;
+    }
+    setBusy(true);
+    const sb = supabaseBrowser();
+    if (mode === 'up') {
+      const { data, error } = await sb.auth.signUp({
+        email,
+        password,
+        options: {
+          emailRedirectTo: `${window.location.origin}/auth/callback`,
+          data: { handle, display_name: handle, terms_version: TERMS_VERSION, age_confirmed: 'true' },
+        },
+      });
+      if (error) setMsg(error.message);
+      else if (data.session) {
+        router.push('/picks');
+        router.refresh();
+      } else setMsg('Check your email to confirm your address, then sign in to start your free trial.');
+    } else {
+      const { error } = await sb.auth.signInWithPassword({ email, password });
+      if (error) setMsg(error.message);
+      else {
+        router.push('/picks');
+        router.refresh();
+      }
+    }
+    setBusy(false);
+  }
+
+  return (
+    <div className="auth">
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src="/brand/logo.webp" alt="AltEdge" className="hero-logo" />
+      <h1>{mode === 'in' ? 'Sign in' : `Start your ${TRIAL_HOURS}-hour free trial`}</h1>
+      <p className="muted">
+        {mode === 'in' ? 'Welcome back.' : 'No card needed. Daily NBA and NFL picks in 4 risk tiers, a pick builder, streak board and AI assistant.'}
+      </p>
+      <form onSubmit={submit} className="stack">
+        <input type="email" required placeholder="Email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" />
+        {mode === 'up' && (
+          <input
+            required
+            placeholder="Username (shown on your profile)"
+            value={handle}
+            maxLength={20}
+            onChange={(e) => setHandle(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ''))}
+            autoComplete="username"
+          />
+        )}
+        <input
+          type="password"
+          required
+          minLength={8}
+          placeholder="Password (8+ characters)"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          autoComplete={mode === 'in' ? 'current-password' : 'new-password'}
+        />
+        {mode === 'up' && (
+          <>
+            <label className="toggle">
+              <input type="checkbox" checked={age} onChange={(e) => setAge(e.target.checked)} /> I am 21 or older (or the legal betting age where I live, if
+              higher).
+            </label>
+            <label className="toggle">
+              <input type="checkbox" checked={terms} onChange={(e) => setTerms(e.target.checked)} /> I agree to the{' '}
+              <Link href="/terms" target="_blank">
+                Terms of Use &amp; Disclaimer
+              </Link>
+              . Picks are opinions, not guarantees, and I am responsible for my own bets.
+            </label>
+          </>
+        )}
+        <button className="btn primary" disabled={busy}>
+          {busy ? '…' : mode === 'in' ? 'Sign in' : 'Create account'}
+        </button>
+      </form>
+      {msg && <p className="notice">{msg}</p>}
+      <button type="button" className="link" onClick={() => setMode(mode === 'in' ? 'up' : 'in')}>
+        {mode === 'in' ? 'New here? Start a free trial' : 'Have an account? Sign in'}
+      </button>
+      <Link href="/results" className="small">
+        See our public record first
+      </Link>
+    </div>
+  );
+}

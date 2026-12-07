@@ -1,0 +1,368 @@
+// Builds the daily tickets: 2 per risk tier, each tier with its own leg-count range.
+import type { CandidateLeg, Sport, Ticket, Tier } from './types';
+import { americanToDecimal, decimalToAmerican } from './math';
+
+export interface TierConfig {
+  label: string;
+  legsLabel: string;
+  blurb: string;
+  minLegs: number;
+  maxLegs: number;
+  targetDecimal: number; // stop adding legs once the ticket pays at least this
+  minLegProb: number;
+  minEdge: number;
+  minPrice: number; // ignore near-certain legs priced below this (they add nothing)
+  maxPrice: number; // regular legs priced above this belong to riskier tiers
+  longshotMaxPrice: number;
+  maxPerGame: number;
+  maxPerPlayer: number;
+  longshotSlots: number; // high-payout "hidden hit-rate" legs allowed
+  score: (l: CandidateLeg) => number;
+}
+
+export const TIER_ORDER: Tier[] = ['super_safe', 'safe', 'risky', 'very_risky'];
+export const PICKS_PER_TIER = 2;
+
+export const TIERS: Record<Tier, TierConfig> = {
+  super_safe: {
+    label: 'Super Safe',
+    legsLabel: '1–2 legs',
+    blurb: 'Simple payouts. Only the strongest alt lines.',
+    minLegs: 1,
+    maxLegs: 2,
+    targetDecimal: 1.6,
+    minLegProb: 0.8,
+    minEdge: 0.005,
+    minPrice: -1500,
+    maxPrice: -150,
+    longshotMaxPrice: 0,
+    maxPerGame: 1,
+    maxPerPlayer: 1,
+    longshotSlots: 0,
+    score: (l) => l.modelProb + l.edge + 0.02 * l.confidence,
+  },
+  safe: {
+    label: 'Safe',
+    legsLabel: '3–5 legs',
+    blurb: 'Steady trend legs stacked for a real payout.',
+    minLegs: 3,
+    maxLegs: 5,
+    targetDecimal: 3.2,
+    minLegProb: 0.7,
+    minEdge: 0.005,
+    minPrice: -1200,
+    maxPrice: -120,
+    longshotMaxPrice: 0,
+    maxPerGame: 2,
+    maxPerPlayer: 1,
+    longshotSlots: 0,
+    score: (l) => 0.7 * l.modelProb + 1.5 * l.edge + 0.03 * l.confidence,
+  },
+  risky: {
+    label: 'Risky',
+    legsLabel: '6–9 legs',
+    blurb: 'Value legs plus a couple of stretched alt lines.',
+    minLegs: 6,
+    maxLegs: 9,
+    targetDecimal: 12,
+    minLegProb: 0.6,
+    minEdge: 0.015,
+    minPrice: -800,
+    maxPrice: 120,
+    longshotMaxPrice: 300,
+    maxPerGame: 2,
+    maxPerPlayer: 2,
+    longshotSlots: 1,
+    score: (l) => 2 * l.edge + 0.4 * l.modelProb + 0.1 * Math.min(americanToDecimal(l.price) - 1, 1.2),
+  },
+  very_risky: {
+    label: 'Very Risky',
+    legsLabel: '10+ legs',
+    blurb: 'Unlikely but possible. Big alt-line payouts.',
+    minLegs: 10,
+    maxLegs: 15,
+    targetDecimal: 80,
+    minLegProb: 0.55,
+    minEdge: 0.015,
+    minPrice: -700,
+    maxPrice: 120,
+    longshotMaxPrice: 400,
+    maxPerGame: 3,
+    maxPerPlayer: 2,
+    longshotSlots: 2,
+    score: (l) => 2 * l.edge + 0.3 * l.modelProb + 0.1 * Math.min(americanToDecimal(l.price) - 1, 1.2),
+  },
+};
+
+function isTotal(l: CandidateLeg) {
+  return l.subjectType === 'team' || l.subjectType === 'game';
+}
+
+/** Can `leg` join a ticket that already holds `legs`? */
+export function compatible(legs: CandidateLeg[], leg: CandidateLeg, cfg: Pick<TierConfig, 'maxPerGame' | 'maxPerPlayer'>): boolean {
+  if (legs.some((l) => l.id === leg.id)) return false;
+  // One line per subject+stat (no laddering the same stat inside a ticket).
+  if (legs.some((l) => l.oddsEventId === leg.oddsEventId && l.subjectName === leg.subjectName && l.statKey === leg.statKey)) {
+    return false;
+  }
+  const sameGame = legs.filter((l) => l.oddsEventId === leg.oddsEventId);
+  if (sameGame.length >= cfg.maxPerGame) return false;
+  // Scoring legs in the same game must point the same way (no team over + game under).
+  const isPts = (l: CandidateLeg) => isTotal(l) && l.statKey !== 'margin';
+  if (isPts(leg) && sameGame.some((l) => isPts(l) && l.side !== leg.side)) return false;
+  // One side / spread / moneyline per game.
+  if (leg.statKey === 'margin' && sameGame.some((l) => l.statKey === 'margin')) return false;
+  if (leg.subjectType === 'player') {
+    const samePlayer = legs.filter((l) => l.subjectType === 'player' && l.subjectName === leg.subjectName);
+    if (samePlayer.length >= cfg.maxPerPlayer) return false;
+  }
+  return true;
+}
+
+export function makeTicket(sport: Sport, tier: Tier, ticketNo: number, legs: CandidateLeg[]): Ticket {
+  const decimalOdds = legs.reduce((d, l) => d * americanToDecimal(l.price), 1);
+  const modelProb = legs.reduce((p, l) => p * l.modelProb, 1);
+  const impliedProb = 1 / decimalOdds;
+  return {
+    sport,
+    tier,
+    ticketNo,
+    legs,
+    decimalOdds,
+    americanOdds: decimalToAmerican(decimalOdds),
+    modelProb,
+    impliedProb,
+    edge: modelProb - impliedProb,
+    ev: modelProb * decimalOdds - 1,
+  };
+}
+
+function eligible(l: CandidateLeg, cfg: TierConfig, relax: number): boolean {
+  return (
+    l.modelProb >= cfg.minLegProb - relax &&
+    l.edge >= cfg.minEdge - relax / 2 &&
+    l.price >= cfg.minPrice &&
+    l.price <= cfg.maxPrice &&
+    credible(l) &&
+    new Date(l.commenceTime).getTime() > Date.now()
+  );
+}
+
+/**
+ * An edge this large against a sharp market usually means the model is missing news
+ * (injury, rest, stale line). Such legs stay visible in the pool but never go on a ticket.
+ */
+export const MAX_CREDIBLE_EDGE = 0.2;
+export function credible(l: CandidateLeg): boolean {
+  return l.edge <= MAX_CREDIBLE_EDGE;
+}
+
+function isLongshot(l: CandidateLeg, cfg: TierConfig): boolean {
+  return (
+    l.price >= 100 &&
+    l.price <= cfg.longshotMaxPrice &&
+    l.modelProb >= 0.3 &&
+    credible(l) &&
+    // Book-priced: a real gap vs the price. Model-priced: the stretched line keeps hitting.
+    (l.pricing === 'model' ? l.hiddenHitRate : l.ev >= 0.08 && l.edge >= 0.04)
+  );
+}
+
+function fill(
+  pool: CandidateLeg[],
+  start: CandidateLeg[],
+  cfg: TierConfig,
+  banned: Set<string>,
+): CandidateLeg[] {
+  const legs = [...start];
+  for (const leg of pool) {
+    if (legs.length >= cfg.maxLegs) break;
+    const dec = legs.reduce((d, l) => d * americanToDecimal(l.price), 1);
+    if (legs.length >= cfg.minLegs && dec >= cfg.targetDecimal) break;
+    if (banned.has(leg.id)) continue;
+    if (compatible(legs, leg, cfg)) legs.push(leg);
+  }
+  return legs;
+}
+
+/** Builds up to PICKS_PER_TIER tickets for one tier from the day's candidate pool. */
+export function buildTierTickets(sport: Sport, tier: Tier, candidates: CandidateLeg[], count = PICKS_PER_TIER): Ticket[] {
+  const cfg = TIERS[tier];
+  const tickets: Ticket[] = [];
+  const usedHeavily = new Set<string>();
+
+  for (let n = 1; n <= count; n++) {
+    let built: CandidateLeg[] = [];
+    // Try strict thresholds first, then relax slightly if the slate is thin.
+    for (const relax of [0, 0.04, 0.08]) {
+      const pool = candidates
+        .filter((l) => eligible(l, cfg, relax))
+        .sort((a, b) => cfg.score(b) - cfg.score(a));
+      const longshots = candidates
+        .filter((l) => cfg.longshotSlots > 0 && isLongshot(l, cfg) && new Date(l.commenceTime).getTime() > Date.now())
+        .sort((a, b) => Number(b.hiddenHitRate) - Number(a.hiddenHitRate) || b.ev - a.ev);
+
+      const seed: CandidateLeg[] = [];
+      for (const l of longshots) {
+        if (seed.length >= cfg.longshotSlots) break;
+        if (!usedHeavily.has(l.id) && compatible(seed, l, cfg)) seed.push(l);
+      }
+      built = fill(pool, seed, cfg, usedHeavily);
+      if (built.length >= cfg.minLegs) break;
+    }
+    if (built.length < cfg.minLegs) break;
+    tickets.push(makeTicket(sport, tier, n, built));
+    // The next ticket may not reuse the stronger half of this one.
+    built.slice(0, Math.ceil(built.length / 2)).forEach((l) => usedHeavily.add(l.id));
+  }
+  return tickets;
+}
+
+export function buildAllTickets(sport: Sport, candidates: CandidateLeg[]): Ticket[] {
+  return TIER_ORDER.flatMap((t) => buildTierTickets(sport, t, candidates));
+}
+
+export type SortMode = 'probability' | 'edge' | 'payout' | 'streak';
+
+export interface CustomRequest {
+  legs: number;
+  statKeys?: string[]; // e.g. ["rebounds","assists"], ["team_points"], ["margin"]
+  subjectTypes?: Array<'team' | 'game' | 'player'>;
+  lineTypes?: Array<'main' | 'alt'>;
+  side?: 'Over' | 'Under';
+  minLegProb?: number;
+  maxLegProb?: number;
+  minPrice?: number; // per-leg American odds floor, e.g. -400
+  maxPrice?: number; // per-leg ceiling, e.g. +300
+  minStreak?: number; // only legs riding a streak of at least this many games
+  minH2H?: number; // only legs that cleared in at least this share of head-to-head games (0..1)
+  teams?: string[]; // abbreviations or names
+  players?: string[];
+  search?: string[]; // free text: matches player, team or matchup
+  legIds?: string[]; // user hand-picked legs (slip): use exactly these
+  maxPerGame?: number;
+  sort?: SortMode;
+}
+
+const lc = (s: string) => s.toLowerCase();
+
+/** Applies a request's filters to the candidate pool (no ticket building). */
+export function filterPool(candidates: CandidateLeg[], req: Partial<CustomRequest>): CandidateLeg[] {
+  const teamMatch = (l: CandidateLeg) =>
+    !req.teams?.length ||
+    req.teams.some((t) =>
+      [l.homeTeam.abbr, l.homeTeam.name, l.awayTeam.abbr, l.awayTeam.name].some((x) => lc(x).includes(lc(t))),
+    );
+  const playerMatch = (l: CandidateLeg) =>
+    !req.players?.length || req.players.some((p) => lc(l.subjectName).includes(lc(p)));
+  const searchMatch = (l: CandidateLeg) =>
+    !req.search?.length ||
+    req.search.some((q) =>
+      [l.subjectName, l.homeTeam.name, l.homeTeam.abbr, l.awayTeam.name, l.awayTeam.abbr].some((x) => lc(x).includes(lc(q))),
+    );
+  return candidates.filter(
+    (l) =>
+      new Date(l.commenceTime).getTime() > Date.now() &&
+      credible(l) &&
+      (!req.statKeys?.length || req.statKeys.includes(l.statKey)) &&
+      (!req.subjectTypes?.length || req.subjectTypes.includes(l.subjectType)) &&
+      (!req.lineTypes?.length || req.lineTypes.includes(l.lineType)) &&
+      (!req.side || l.side === req.side || l.statKey === 'margin') &&
+      l.modelProb >= (req.minLegProb ?? 0) &&
+      l.modelProb <= (req.maxLegProb ?? 1) &&
+      l.price >= (req.minPrice ?? -100000) &&
+      l.price <= (req.maxPrice ?? 100000) &&
+      l.streak >= (req.minStreak ?? 0) &&
+      (!req.minH2H || (l.h2h.games >= 2 && l.h2h.hits / l.h2h.games >= req.minH2H)) &&
+      teamMatch(l) &&
+      playerMatch(l) &&
+      searchMatch(l),
+  );
+}
+
+const SORTERS: Record<SortMode, (l: CandidateLeg) => number> = {
+  probability: (l) => l.modelProb + 0.5 * l.edge,
+  edge: (l) => l.edge + 0.1 * l.modelProb,
+  payout: (l) => l.ev + 0.15 * Math.min(americanToDecimal(l.price) - 1, 3),
+  streak: (l) => l.streak + 5 * l.edge + l.modelProb,
+};
+
+/** Personalized ticket: filter the pool by what the user wants, then pick the best compatible +EV legs. */
+export function buildCustomTicket(sport: Sport, candidates: CandidateLeg[], req: CustomRequest): Ticket | null {
+  if (req.legIds?.length) {
+    // The user's own slip: keep their legs (even negative-edge ones), drop only started games and conflicts.
+    const chosen: CandidateLeg[] = [];
+    for (const id of req.legIds) {
+      const l = candidates.find((c) => c.id === id);
+      if (!l || new Date(l.commenceTime).getTime() <= Date.now()) continue;
+      if (compatible(chosen, l, { maxPerGame: 6, maxPerPlayer: 3 })) chosen.push(l);
+    }
+    return chosen.length ? makeTicket(sport, tierForLegs(chosen.length), 0, chosen) : null;
+  }
+  const sort = SORTERS[req.sort ?? 'probability'];
+  const pool = filterPool(candidates, { minLegProb: 0.5, ...req })
+    .filter((l) => l.edge > 0)
+    .sort((a, b) => sort(b) - sort(a));
+  const cfg = { maxPerGame: req.maxPerGame ?? 3, maxPerPlayer: 2 };
+  const legs: CandidateLeg[] = [];
+  for (const l of pool) {
+    if (legs.length >= req.legs) break;
+    if (compatible(legs, l, cfg)) legs.push(l);
+  }
+  if (!legs.length) return null;
+  return makeTicket(sport, tierForLegs(legs.length), 0, legs);
+}
+
+export function tierForLegs(n: number): Tier {
+  return n <= 2 ? 'super_safe' : n <= 5 ? 'safe' : n <= 9 ? 'risky' : 'very_risky';
+}
+
+export interface StreakItem {
+  key: string;
+  subject: string;
+  statKey: string;
+  side: string;
+  matchup: string;
+  /** The highest-paying line whose streak is still alive and still +EV. */
+  best: CandidateLeg;
+  /** The safest line on the same ladder (longest streak / highest probability). */
+  safest: CandidateLeg;
+  /** The standard line, if offered. */
+  main?: CandidateLeg;
+}
+
+/**
+ * Streak board: for every subject/stat/side ladder, find the alt line that pays the most
+ * while the streak still holds, alongside the main line and the safest rung.
+ */
+export function streakBoard(candidates: CandidateLeg[], req: Partial<CustomRequest> = {}, limit = 40): StreakItem[] {
+  const minStreak = req.minStreak ?? 3;
+  const pool = filterPool(candidates, { ...req, minStreak: 0 });
+  const ladders = new Map<string, CandidateLeg[]>();
+  for (const l of pool) {
+    const k = `${l.oddsEventId}|${l.subjectName}|${l.statKey}|${l.side}`;
+    if (!ladders.has(k)) ladders.set(k, []);
+    ladders.get(k)!.push(l);
+  }
+  const items: StreakItem[] = [];
+  for (const [key, ladder] of ladders) {
+    const alive = ladder.filter((l) => l.streak >= minStreak && l.edge > 0 && l.price >= -600);
+    if (!alive.length) continue;
+    const best = [...alive].sort((a, b) => americanToDecimal(b.price) - americanToDecimal(a.price))[0];
+    const safest = [...alive].sort((a, b) => b.streak - a.streak || b.modelProb - a.modelProb)[0];
+    const main =
+      ladder.find((l) => l.lineType === 'main' && (l.statKey !== 'margin' || l.line !== 0)) ??
+      ladder.find((l) => l.mainLine !== undefined && l.line === l.mainLine);
+    items.push({ key, subject: best.subjectName, statKey: best.statKey, side: best.side, matchup: best.matchup, best, safest, main });
+  }
+  const score = (i: StreakItem) =>
+    0.05 * Math.min(i.best.streak, 10) + 3 * i.best.edge + 0.3 * Math.min(americanToDecimal(i.best.price) - 1, 2);
+  return items.sort((a, b) => score(b) - score(a)).slice(0, limit);
+}
+
+/** Every rung of one subject's ladder (main + alts), for the line explorer. */
+export function ladderFor(candidates: CandidateLeg[], subject: string, statKey: string): CandidateLeg[] {
+  return candidates
+    .filter((l) => lc(l.subjectName) === lc(subject) && l.statKey === statKey)
+    .sort((a, b) => (a.side === b.side ? a.line - b.line : a.side.localeCompare(b.side)));
+}
