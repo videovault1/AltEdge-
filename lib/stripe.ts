@@ -116,9 +116,8 @@ export async function ensureWebhook(origin: string): Promise<WebhookState> {
     const live = await stripe<{ id: string; status: string }>('GET', `/webhook_endpoints/${saved.id}`).catch(() => null);
     if (live) return saved;
   }
-  // Stripe only reveals a signing secret at creation, so replace any older endpoint for this URL.
-  const list = await stripe<{ data: { id: string; url: string }[] }>('GET', '/webhook_endpoints', { limit: 100 });
-  for (const w of list.data.filter((w) => w.url === url)) await stripe('POST', `/webhook_endpoints/${w.id}`, { disabled: true });
+  // Stripe only reveals a signing secret at creation, so make a new endpoint, then retire older ones
+  // (same URL, or the app's previous address after a domain change).
   const created = await stripe<{ id: string; secret: string }>('POST', '/webhook_endpoints', {
     url,
     enabled_events: WEBHOOK_EVENTS,
@@ -126,14 +125,26 @@ export async function ensureWebhook(origin: string): Promise<WebhookState> {
   });
   const state = { id: created.id, url, secret: created.secret };
   await setState(key, state);
+  const list = await stripe<{ data: { id: string; url: string; status?: string }[] }>('GET', '/webhook_endpoints', { limit: 100 });
+  const retire = list.data.filter((w) => w.id !== created.id && w.status !== 'disabled' && (w.url === url || w.id === saved?.id));
+  for (const w of retire) await stripe('POST', `/webhook_endpoints/${w.id}`, { disabled: true }).catch(() => null);
   return state;
 }
 
 /** Customer portal settings: members can update their card, see invoices, switch plan or cancel. */
-export async function ensurePortal(origin: string): Promise<string> {
+export async function ensurePortal(origin: string, refresh = false): Promise<string> {
   const key = `stripe_portal_${stripeMode()}`;
-  const saved = await getState<{ id: string }>(key);
-  if (saved?.id) return saved.id;
+  const saved = await getState<{ id: string; origin?: string }>(key);
+  if (saved?.id && !(refresh && saved.origin !== origin)) return saved.id;
+  if (saved?.id) {
+    // Admin re-ran setup from a new address (custom domain): point the portal's links there.
+    await stripe('POST', `/billing_portal/configurations/${saved.id}`, {
+      business_profile: { terms_of_service_url: `${origin}/terms`, privacy_policy_url: `${origin}/terms` },
+      default_return_url: `${origin}/settings`,
+    });
+    await setState(key, { id: saved.id, origin });
+    return saved.id;
+  }
   const ids = await ensurePrices();
   const prices = await stripe<{ data: StripePrice[] }>('GET', '/prices', { lookup_keys: Object.values(LOOKUP), active: true });
   const product = prices.data[0]?.product;
@@ -150,7 +161,7 @@ export async function ensurePortal(origin: string): Promise<string> {
         : { enabled: false },
     },
   });
-  await setState(key, { id: cfg.id });
+  await setState(key, { id: cfg.id, origin });
   return cfg.id;
 }
 
@@ -158,7 +169,7 @@ export async function ensurePortal(origin: string): Promise<string> {
 export async function setupStripe(origin: string) {
   const ids = await ensurePrices();
   const hook = await ensureWebhook(origin);
-  const portal = await ensurePortal(origin);
+  const portal = await ensurePortal(origin, true);
   const result = { at: new Date().toISOString(), mode: stripeMode(), prices: ids, webhook: hook.url, webhookId: hook.id, portal };
   await setState(`stripe_setup_${stripeMode()}`, result);
   return result;
