@@ -217,7 +217,6 @@ async function loadPool(sport: Sport): Promise<Pool> {
     .from('slate_pool')
     .select('slate_date, legs, generated_at')
     .eq('sport', sport)
-    .lte('slate_date', etDate())
     .order('slate_date', { ascending: false })
     .limit(1)
     .maybeSingle();
@@ -231,7 +230,6 @@ export async function getSlateMeta(sport: Sport): Promise<{ slateDate: string; g
     .from('slate_pool')
     .select('slate_date, generated_at, events, notes')
     .eq('sport', sport)
-    .lte('slate_date', etDate())
     .order('slate_date', { ascending: false })
     .limit(1)
     .maybeSingle();

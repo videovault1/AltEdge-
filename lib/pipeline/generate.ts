@@ -101,27 +101,29 @@ async function pickPlayers(sport: Sport, team: TeamRef, injuries: Injury[]): Pro
   return [...top('QB', 'pass_attempts', 1), ...top('RB', 'rush_attempts', 2), ...top('WR', 'receptions', 3), ...top('TE', 'receptions', 1)];
 }
 
-export async function generateSlate(sport: Sport, opts: { hoursAhead?: number } = {}): Promise<GenerateResult> {
+export async function generateSlate(sport: Sport): Promise<GenerateResult> {
   const now = new Date();
-  const slateDate = etDate(now);
   const errors: string[] = [];
   const mode = oddsMode();
-  const to = new Date(now.getTime() + (opts.hoursAhead ?? 20) * 3600e3);
 
+  // The slate is one US Eastern calendar day: today's games that haven't started, or, once
+  // they all have (e.g. a late-night run), tomorrow's full slate.
   const teams = await getTeams(sport);
-  const boards: ScoreboardGame[] = (
-    await Promise.all([now, to].map((d) => getScoreboard(sport, etCompact(d)).catch(() => [] as ScoreboardGame[])))
-  ).flat();
-  const seen = new Set<string>();
-  const games = boards.filter((g) => {
-    const t = new Date(g.date).getTime();
-    if (seen.has(g.eventId) || g.state !== 'pre' || t < now.getTime() || t > to.getTime()) return false;
-    seen.add(g.eventId);
-    return true;
-  });
+  const upcoming = async (d: Date) =>
+    (await getScoreboard(sport, etCompact(d)).catch(() => [] as ScoreboardGame[])).filter(
+      (g) => g.state === 'pre' && new Date(g.date).getTime() > now.getTime(),
+    );
+  let slateDay = now;
+  let games = await upcoming(now);
+  if (!games.length) {
+    slateDay = new Date(now.getTime() + 24 * 3600e3);
+    games = await upcoming(slateDay);
+  }
+  const slateDate = etDate(slateDay);
   if (!games.length) {
     return { sport, slateDate, mode, events: 0, analysed: 0, legs: 0, tickets: 0, creditsUsed: 0, errors };
   }
+  const to = new Date(Math.max(...games.map((g) => new Date(g.date).getTime())) + 3600e3);
 
   const markets = mode === 'paid' ? marketsFor(sport) : mode === 'free' ? FREE_MARKETS[sport] : [];
   const oddsEvents: OddsEvent[] =
