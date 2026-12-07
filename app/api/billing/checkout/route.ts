@@ -31,7 +31,7 @@ export async function POST(req: Request) {
       mode: 'subscription',
       customer,
       client_reference_id: v.userId,
-      line_items: [{ price: priceIdFor(plan), quantity: 1 }],
+      line_items: [{ price: await priceIdFor(plan), quantity: 1 }],
       subscription_data: { metadata: { user_id: v.userId, plan } },
       allow_promotion_codes: true,
       success_url: `${origin}/settings?billing=success`,

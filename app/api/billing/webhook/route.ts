@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { stripe, syncSubscription, verifyStripeSignature, type StripeSubscription } from '@/lib/stripe';
+import { stripe, syncSubscription, verifyStripeSignature, webhookSecret, type StripeSubscription } from '@/lib/stripe';
 import { supabaseAdmin } from '@/lib/supabase/server';
 
 export const dynamic = 'force-dynamic';
@@ -10,7 +10,7 @@ interface StripeEvent {
 }
 
 export async function POST(req: Request) {
-  const secret = process.env.STRIPE_WEBHOOK_SECRET;
+  const secret = await webhookSecret();
   const payload = await req.text();
   if (!secret || !verifyStripeSignature(payload, req.headers.get('stripe-signature'), secret)) {
     return NextResponse.json({ error: 'bad signature' }, { status: 400 });

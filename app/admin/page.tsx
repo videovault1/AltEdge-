@@ -1,7 +1,8 @@
 import { accessOf, adminEmails, requireAdmin, trialLabel, type Profile } from '@/lib/auth';
 import { getState } from '@/lib/db';
 import { supabaseAdmin } from '@/lib/supabase/server';
-import { addAllowlist, removeAllowlist, runGenerate, runGrade, setAccess } from './actions';
+import { addAllowlist, removeAllowlist, runGenerate, runGrade, runStripeSetup, setAccess } from './actions';
+import { stripeMode } from '@/lib/stripe';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 300;
@@ -47,10 +48,13 @@ export default async function AdminPage() {
   const count = (k: string) => members.filter((m) => m.kind === k).length;
   const monthly = members.filter((m) => m.kind === 'subscribed' && m.p.sub_plan === 'monthly').length;
   const yearly = members.filter((m) => m.kind === 'subscribed' && m.p.sub_plan === 'yearly').length;
-  const [nba, nfl, grade] = await Promise.all([
+  const stripeKeySet = !!process.env.STRIPE_SECRET_KEY;
+  const mode = stripeMode();
+  const [nba, nfl, grade, stripeSetup] = await Promise.all([
     getState<RunState>('last_generate_nba'),
     getState<RunState>('last_generate_nfl'),
     getState<RunState>('last_grade'),
+    getState<{ at?: string; mode?: string; prices?: Record<string, string>; webhook?: string; errors?: string[] }>(`stripe_setup_${mode}`),
   ]);
 
   return (
@@ -160,6 +164,25 @@ export default async function AdminPage() {
           {grade?.graded !== undefined && ` · ${grade.graded} legs graded · ${grade.voided} void · ${grade.tickets} tickets settled`}
         </div>
         {grade?.errors?.length ? <pre className="errors">{grade.errors.slice(0, 6).join('\n')}</pre> : null}
+      </div>
+      <h2>Payments</h2>
+      <div className="card stack tight">
+        <div className="row between">
+          <strong>Stripe {stripeKeySet ? (mode === 'live' ? '· LIVE' : '· sandbox (test)') : ''}</strong>
+          {stripeKeySet && (
+            <form action={runStripeSetup}>
+              <button className="btn small">{stripeSetup?.prices ? 'Re-check' : 'Set up Stripe'}</button>
+            </form>
+          )}
+        </div>
+        <div className="muted small">
+          {!stripeKeySet
+            ? 'Add STRIPE_SECRET_KEY in Vercel, then tap Set up Stripe here.'
+            : stripeSetup?.prices
+              ? `Ready ${when(stripeSetup.at)} · $9.99/month and $59.99/year plans · webhook ${stripeSetup.webhook} · customer portal on`
+              : 'Not set up yet. One tap creates the two plans, the webhook and the cancel/update-card portal.'}
+        </div>
+        {stripeSetup?.errors?.length ? <pre className="errors">{stripeSetup.errors.join('\n')}</pre> : null}
       </div>
       <p className="muted small">
         Running picks takes 1–3 minutes. Re-running before the first game replaces today&apos;s tickets; after a game starts they stay locked. Moderation:

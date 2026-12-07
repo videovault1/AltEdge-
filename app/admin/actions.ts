@@ -5,6 +5,8 @@ import { supabaseAdmin } from '@/lib/supabase/server';
 import { generateSlate } from '@/lib/pipeline/generate';
 import { gradePending } from '@/lib/pipeline/grade';
 import { setState } from '@/lib/db';
+import { headers } from 'next/headers';
+import { setupStripe, stripeMode } from '@/lib/stripe';
 
 /** standard = trial/paid as normal, comped = free access, banned = no access. */
 export async function setAccess(formData: FormData) {
@@ -57,4 +59,18 @@ export async function runGrade() {
   }
   revalidatePath('/admin');
   revalidatePath('/record');
+}
+
+/** Creates (or re-checks) the Stripe plans, webhook and customer portal for the current key. */
+export async function runStripeSetup() {
+  await requireAdmin();
+  const h = await headers();
+  const host = h.get('x-forwarded-host') ?? h.get('host');
+  const proto = h.get('x-forwarded-proto') ?? 'https';
+  try {
+    await setupStripe(`${proto}://${host}`);
+  } catch (e) {
+    await setState(`stripe_setup_${stripeMode()}`, { at: new Date().toISOString(), errors: [e instanceof Error ? e.message : String(e)] });
+  }
+  revalidatePath('/admin');
 }

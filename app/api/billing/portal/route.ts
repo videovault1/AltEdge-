@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getViewer } from '@/lib/auth';
-import { stripe } from '@/lib/stripe';
+import { ensurePortal, stripe } from '@/lib/stripe';
 
 export const dynamic = 'force-dynamic';
 
@@ -13,6 +13,7 @@ async function handler(req: Request) {
   try {
     const session = await stripe<{ url: string }>('POST', '/billing_portal/sessions', {
       customer: v.profile.stripe_customer_id,
+      configuration: await ensurePortal(origin),
       return_url: `${origin}/settings`,
     });
     return NextResponse.redirect(session.url, 303);
