@@ -24,10 +24,10 @@ export default async function RecordPage() {
       </div>
       <div className="rec-grid">
         {rec.byTier.map((r) => (
-          <Line key={r.key} r={r} label={TIERS[r.key as Tier].label} />
+          <Line key={r.key} r={r} label={TIERS[r.key as Tier].label} href={`/results?tier=${r.key}#history`} />
         ))}
       </div>
-      <Line r={rec.officialTotal} label="All official" />
+      <Line r={rec.officialTotal} label="All official" href="/results#history" />
 
       <div className="section-head">
         <h2>Your plays</h2>

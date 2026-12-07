@@ -280,6 +280,31 @@ export async function getRecentOfficial(limit = 40): Promise<TicketRow[]> {
   return sortLegs((data ?? []) as TicketRow[]);
 }
 
+export type ResultFilter = 'won' | 'lost' | 'push';
+export const HISTORY_PAGE = 20;
+
+/** Public history of graded official tickets, newest first, filterable by tier, sport and result. */
+export async function getOfficialHistory(opts: {
+  tier?: Tier;
+  sport?: Sport;
+  result?: ResultFilter;
+  page?: number;
+}): Promise<{ rows: TicketRow[]; hasMore: boolean }> {
+  const sb = supabaseAdmin();
+  const page = Math.max(0, opts.page ?? 0);
+  let q = sb.from('tickets').select('*, legs(*)').eq('source', 'official');
+  q = opts.result ? q.eq('status', opts.result) : q.neq('status', 'pending');
+  if (opts.tier) q = q.eq('tier', opts.tier);
+  if (opts.sport) q = q.eq('sport', opts.sport);
+  const { data } = await q
+    .order('slate_date', { ascending: false })
+    .order('tier', { ascending: true })
+    .order('ticket_no', { ascending: true })
+    .range(page * HISTORY_PAGE, page * HISTORY_PAGE + HISTORY_PAGE); // one extra row tells us if there's more
+  const rows = (data ?? []) as TicketRow[];
+  return { rows: sortLegs(rows.slice(0, HISTORY_PAGE)), hasMore: rows.length > HISTORY_PAGE };
+}
+
 function sortLegs(rows: TicketRow[]): TicketRow[] {
   for (const r of rows) r.legs?.sort((a, b) => a.position - b.position);
   return rows;
