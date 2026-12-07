@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { americanToDecimal, decimalToAmerican, devig, impliedProb, normalCdf, probOverPoisson } from '../lib/engine/math';
 import { countHits, currentStreak } from '../lib/engine/features';
 import { buildCandidates, subjectKey, estimateMainLine } from '../lib/engine/candidates';
-import { buildAllTickets, buildCustomTicket, compatible, ladderFor, streakBoard, TIERS, TIER_ORDER } from '../lib/engine/tiers';
+import { buildAllTickets, buildCustomTicket, compatible, isSameGame, ladderFor, streakBoard, tierConfigForSlate, TIERS, TIER_ORDER } from '../lib/engine/tiers';
 import type { CandidateLeg, GameLogEntry, MarketLine, SubjectContext, TeamRef } from '../lib/engine/types';
 
 // ---------- math ----------
@@ -178,6 +178,20 @@ for (const tier of TIER_ORDER) {
     assert.ok(shared <= Math.floor(ts[0].legs.length / 2) + 1, `${tier} tickets should differ`);
   }
 }
+
+// One-game slate (NFL Monday): every tier falls back to same-game parlays instead of going empty.
+const oneGame = allLegs.filter((l) => l.oddsEventId === allLegs[0].oddsEventId);
+const sgpTickets = buildAllTickets('nba', oneGame);
+const sgpTiers = new Set(sgpTickets.map((t) => t.tier));
+assert.ok(sgpTiers.has('super_safe') && sgpTiers.has('safe') && sgpTiers.has('risky'), `one-game slate tiers: ${[...sgpTiers].join(',')}`);
+for (const t of sgpTickets) {
+  const cfg = tierConfigForSlate(t.tier, oneGame);
+  assert.ok(t.legs.length >= cfg.minLegs, `${t.tier} SGP legs`);
+  assert.ok(new Set(t.legs.map((l) => l.oddsEventId)).size === 1, 'SGP stays in one game');
+  t.legs.forEach((leg, i) => assert.ok(compatible(t.legs.filter((_, j) => j !== i), leg, cfg), `${t.tier} SGP compatibility`));
+  if (t.legs.length > 1) assert.ok(isSameGame(t.legs), 'flagged as same-game');
+}
+console.log(`one-game slate: ${sgpTickets.map((t) => `${TIERS[t.tier].label} ${t.legs.length}L ${t.americanOdds > 0 ? '+' : ''}${t.americanOdds}`).join(' | ')}`);
 
 // Same-game conflicting totals are rejected
 const teamOver = allLegs.find((l) => l.subjectType === 'team' && l.side === 'Over')!;

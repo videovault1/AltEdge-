@@ -1,6 +1,6 @@
 'use client';
 import { useState } from 'react';
-import { TIERS } from '@/lib/engine/tiers';
+import { TIERS, isSameGame } from '@/lib/engine/tiers';
 import { fmtOdds, fmtPct, notStarted, type LegView, type TicketView } from '@/lib/view';
 import { formatGameTime } from '@/lib/time';
 
@@ -8,13 +8,15 @@ export function TicketCard({ t, title }: { t: TicketView; title?: string }) {
   const tier = TIERS[t.tier];
   const pct = t.modelProb < 0.1 ? fmtPct(t.modelProb, 1) : fmtPct(t.modelProb);
   const modelLegs = t.legs.some((l) => l.pricing === 'model');
+  const sgp = isSameGame(t.legs);
   return (
     <article className={`ticket tier-${t.tier} status-${t.status ?? 'pending'}`}>
       <header className="ticket-head">
         <div>
           <div className="ticket-tier">{title ?? `${tier.label} · Ticket ${t.ticketNo}`}</div>
           <div className="ticket-sub">
-            {t.legs.length} leg{t.legs.length === 1 ? '' : 's'} · model {pct} to hit
+            {t.legs.length} leg{t.legs.length === 1 ? '' : 's'}
+            {sgp ? ' · same-game parlay' : ''} · model {pct} to hit
           </div>
         </div>
         <div className="ticket-odds">
@@ -24,6 +26,11 @@ export function TicketCard({ t, title }: { t: TicketView; title?: string }) {
       </header>
       {t.status && t.status !== 'pending' && <div className={`status status-${t.status}`}>{t.status.toUpperCase()}</div>}
       {t.summary && <p className="summary">{t.summary}</p>}
+      {sgp && (
+        <p className="summary small muted">
+          Same-game parlay: books price linked legs together, so your book&apos;s SGP payout will usually be lower than the odds shown. Build it in your book&apos;s SGP tab to see the real price.
+        </p>
+      )}
       {modelLegs && <p className="summary small muted">Model-line legs show the minimum price worth taking. Check your book: take it at that price or better.</p>}
       <ul className="legs">
         {t.legs.map((l, i) => (

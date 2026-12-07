@@ -185,9 +185,33 @@ function fill(
   return legs;
 }
 
+/** Games on the slate that haven't started yet. */
+export function upcomingGames(candidates: CandidateLeg[]): number {
+  const now = Date.now();
+  return new Set(candidates.filter((l) => new Date(l.commenceTime).getTime() > now).map((l) => l.oddsEventId)).size;
+}
+
+/**
+ * On a thin slate (NFL Monday/Thursday, a 2-game NBA night) a tier can't reach its leg count
+ * across games, so it allows enough legs per game to build same-game parlays instead.
+ * The other same-game rules still apply: one line per player stat, scoring legs agree, one side per game.
+ */
+export function tierConfigForSlate(tier: Tier, candidates: CandidateLeg[]): TierConfig {
+  const cfg = TIERS[tier];
+  const games = Math.max(1, upcomingGames(candidates));
+  const needed = Math.ceil(cfg.minLegs / games);
+  if (needed <= cfg.maxPerGame) return cfg;
+  return { ...cfg, maxPerGame: Math.min(cfg.maxLegs, needed + 1) };
+}
+
+/** True when every leg is from one game (a same-game parlay). */
+export function isSameGame(legs: Array<{ matchup: string; commenceTime: string }>): boolean {
+  return legs.length > 1 && legs.every((l) => l.matchup === legs[0].matchup && l.commenceTime === legs[0].commenceTime);
+}
+
 /** Builds up to PICKS_PER_TIER tickets for one tier from the day's candidate pool. */
 export function buildTierTickets(sport: Sport, tier: Tier, candidates: CandidateLeg[], count = PICKS_PER_TIER): Ticket[] {
-  const cfg = TIERS[tier];
+  const cfg = tierConfigForSlate(tier, candidates);
   const tickets: Ticket[] = [];
   const usedHeavily = new Set<string>();
 
