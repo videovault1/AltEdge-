@@ -42,6 +42,8 @@ const FREE_MARKETS: Record<Sport, string[]> = {
   nfl: [],
 };
 const FREE_MONTHLY_CREDITS = Number(process.env.ODDS_FREE_CREDITS ?? 500);
+const PAID_RUN_CAP = Number(process.env.ODDS_RUN_CAP ?? 700);
+const PAID_RESERVE = Number(process.env.ODDS_RESERVE ?? 300);
 
 const NBA_PROP_STATS = ['points', 'rebounds', 'assists', 'threes', 'pra'];
 const NFL_PROP_STATS: Record<string, string[]> = {
@@ -130,13 +132,16 @@ export async function generateSlate(sport: Sport): Promise<GenerateResult> {
     markets.length > 0 ? await getEvents(sport, now.toISOString(), to.toISOString()).catch((e) => (errors.push(`odds events: ${e.message}`), [])) : [];
   const injuries = await getInjuries(sport).catch(() => [] as Injury[]);
 
-  // Free plan: spread the monthly credits across the month and stop before running out.
-  const dailyCap = mode === 'free' ? Math.ceil(FREE_MONTHLY_CREDITS / 30) + 4 : Infinity;
+  // Spread the monthly credits across the month and stop before running out.
+  // Free: ~17/run. Paid (20K plan): up to ~700/run, which covers a full NBA night or NFL Sunday,
+  // and always leaves a reserve so a burst of manual runs can't drain the plan.
+  const dailyCap = mode === 'free' ? Math.ceil(FREE_MONTHLY_CREDITS / 30) + 4 : PAID_RUN_CAP;
+  const reserve = mode === 'paid' ? PAID_RESERVE : 0;
   let creditsUsed = 0;
   const canSpend = (n: number) => {
     if (creditsUsed + n > dailyCap) return false;
     const remaining = Number(lastQuota.remaining ?? NaN);
-    return !Number.isFinite(remaining) || remaining - n >= 0;
+    return !Number.isFinite(remaining) || remaining - n >= reserve;
   };
 
   const pool: CandidateLeg[] = [];
