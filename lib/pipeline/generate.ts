@@ -45,7 +45,7 @@ const FREE_MONTHLY_CREDITS = Number(process.env.ODDS_FREE_CREDITS ?? 500);
 const PAID_RUN_CAP = Number(process.env.ODDS_RUN_CAP ?? 700);
 const PAID_RESERVE = Number(process.env.ODDS_RESERVE ?? 300);
 
-const NBA_PROP_STATS = ['points', 'rebounds', 'assists', 'threes', 'pra'];
+const NBA_PROP_STATS = ['points', 'rebounds', 'assists', 'threes', 'pra', 'blocks', 'steals'];
 const NFL_PROP_STATS: Record<string, string[]> = {
   QB: ['pass_yds', 'pass_tds', 'pass_completions'],
   RB: ['rush_yds', 'rush_reception_yds', 'anytime_td'],

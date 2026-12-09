@@ -167,11 +167,10 @@ export function Builder() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab, loadStreaks]);
 
-  const activeFilters = stats.length + (lineType !== 'both' ? 1 : 0) + (side !== 'any' ? 1 : 0) + (odds !== 'any' ? 1 : 0) + (h2h ? 1 : 0) + (who.trim() ? 1 : 0);
+  const activeFilters = stats.length + (lineType !== 'both' ? 1 : 0) + (odds !== 'any' ? 1 : 0) + (h2h ? 1 : 0) + (who.trim() ? 1 : 0);
   function resetFilters() {
     setStats([]);
     setLineType('both');
-    setSide('any');
     setOdds('any');
     setH2h(false);
     setWho('');
@@ -209,8 +208,6 @@ export function Builder() {
       ))}
       <label className="lbl">Lines</label>
       <Seg value={lineType} onChange={setLineType} options={[{ v: 'both', label: 'Main + Alt' }, { v: 'main', label: 'Main only' }, { v: 'alt', label: 'Alt only' }]} />
-      <label className="lbl">Side</label>
-      <Seg value={side} onChange={setSide} options={[{ v: 'any', label: 'Any' }, { v: 'Over', label: 'Overs' }, { v: 'Under', label: 'Unders' }]} />
       {forBoard ? (
         <>
           <label className="lbl">Streak length</label>
@@ -237,6 +234,20 @@ export function Builder() {
         {(['nba', 'nfl'] as const).map((s) => (
           <button type="button" key={s} className={s === sport ? 'on' : ''} onClick={() => setSport(s)}>
             {s.toUpperCase()}
+          </button>
+        ))}
+      </div>
+      {/* Overs-only / Unders-only applies to every tab: build, streak board and ladders. */}
+      <div className="side-switch" role="group" aria-label="Which side">
+        {(
+          [
+            ['any', 'All lines'],
+            ['Over', 'Overs only'],
+            ['Under', 'Unders only'],
+          ] as const
+        ).map(([v, label]) => (
+          <button type="button" key={v} className={`${side === v ? 'on' : ''} side-${v}`} onClick={() => setSide(v)} aria-pressed={side === v}>
+            {label}
           </button>
         ))}
       </div>
@@ -356,7 +367,7 @@ export function Builder() {
               {ladder.rows.length === 0 && <div className="empty">No lines found today. Check the spelling, or this market isn&apos;t posted yet.</div>}
               <LegHead addable />
               <ul className="legs">
-                {ladder.rows.map((l) => (
+                {ladder.rows.filter((l) => side === 'any' || (l.track?.side ?? (/\bUnder\b/.test(l.selection) ? 'Under' : 'Over')) === side).map((l) => (
                   <Leg key={l.id} l={l} action={{ on: inSlip(l), onClick: () => toggleSlip(l) }} />
                 ))}
               </ul>

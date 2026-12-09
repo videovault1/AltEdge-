@@ -282,8 +282,10 @@ async function main() {
   // ---- free data mode: model-priced ladders, no sportsbook prices at all ----
   const jokHist = ctx.contexts.get(subjectKey('player', 'Nikola Jokic', 'points'))!.history.map((h) => h.value);
   const ladder = modelLadder('player', 'Nikola Jokic', 'points', jokHist);
-  assert.ok(ladder.length >= 5 && ladder.every((l) => l.side === 'Over' && l.point % 1 === 0.5), 'X+ milestone rungs on .5');
-  assert.equal(ladder.filter((l) => l.lineType === 'main').length, 1);
+  assert.ok(ladder.length >= 5 && ladder.every((l) => l.point % 1 === 0.5), 'milestone rungs on .5');
+  assert.ok(ladder.some((l) => l.side === 'Over') && ladder.some((l) => l.side === 'Under'), 'player ladders price both overs and unders');
+  assert.equal(ladder.filter((l) => l.lineType === 'main' && l.side === 'Over').length, 1, 'one main line per side');
+  assert.equal(ladder.filter((l) => l.lineType === 'main' && l.side === 'Under').length, 1, 'one main line per side');
   const marginLadder = modelLadder('team', 'LA Clippers', 'margin', ctx.contexts.get(subjectKey('team', 'LA Clippers', 'margin'))!.history.map((h) => h.value));
   assert.ok(marginLadder.some((l) => l.point === 0), 'moneyline rung');
   const totLadder = modelLadder('team', 'LA Clippers', 'team_points', ctx.contexts.get(tKey)!.history.map((h) => h.value));

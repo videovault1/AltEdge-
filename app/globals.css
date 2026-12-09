@@ -108,6 +108,16 @@ button { -webkit-tap-highlight-color: transparent; }
 .seg.mini { flex: none; }
 .seg.mini > * { flex: none; padding: 6px 12px; font-size: 12.5px; }
 
+/* overs / unders switch in Build */
+.side-switch { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.side-switch button {
+  height: 40px; border: 1px solid var(--line-2); border-radius: 10px; background: none; color: var(--muted);
+  font-weight: 700; font-size: 13.5px; cursor: pointer;
+}
+.side-switch button.on { color: var(--text); border-color: var(--accent); background: rgba(92, 248, 8, 0.08); }
+.side-switch button.on.side-Under { border-color: var(--t-safe); background: rgba(79, 179, 255, 0.1); }
+.side-switch button.on.side-Over { border-color: var(--warn); background: rgba(255, 181, 71, 0.08); }
+
 /* underlined tabs (tiers, builder sections, filters) */
 .tabs { display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; border-bottom: 1px solid var(--line); }
 .tabs::-webkit-scrollbar { display: none; }

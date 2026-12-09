@@ -90,6 +90,11 @@ const DEFAULT_MARKETS: Record<Sport, string[]> = {
     'player_threes_alternate',
     'player_points_rebounds_assists',
     'player_points_rebounds_assists_alternate',
+    'player_blocks',
+    'player_blocks_alternate',
+    'player_steals',
+    'player_steals_alternate',
+    'player_turnovers',
   ],
   nfl: [
     'h2h',

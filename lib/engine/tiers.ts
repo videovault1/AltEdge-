@@ -210,40 +210,67 @@ export function isSameGame(legs: Array<{ matchup: string; commenceTime: string }
 }
 
 /** Builds up to PICKS_PER_TIER tickets for one tier from the day's candidate pool. */
-export function buildTierTickets(sport: Sport, tier: Tier, candidates: CandidateLeg[], count = PICKS_PER_TIER): Ticket[] {
+/** A leg this likely may repeat across the day's tickets (at most MAX_REPEATS times); others appear once. */
+export const REPEAT_OK_PROB = 0.9;
+const MAX_REPEATS = 2;
+
+/** One player, team or game total in one game: the same subject on any line counts as the same exposure. */
+export function exposureKey(l: CandidateLeg): string {
+  return `${l.oddsEventId}|${l.subjectName.toLowerCase()}`;
+}
+
+/**
+ * Builds up to PICKS_PER_TIER tickets for one tier.
+ * `exposure` counts how many of the day's tickets already use each player/team/game: those are skipped
+ * unless the leg is near-certain, so the slate isn't the same few players on slightly different lines.
+ * Only when a thin slate can't fill a tier that way are repeats allowed (fresh subjects still go first).
+ */
+export function buildTierTickets(
+  sport: Sport,
+  tier: Tier,
+  candidates: CandidateLeg[],
+  count = PICKS_PER_TIER,
+  exposure: Map<string, number> = new Map(),
+): Ticket[] {
   const cfg = tierConfigForSlate(tier, candidates);
   const tickets: Ticket[] = [];
   const usedHeavily = new Set<string>();
+  const uses = (l: CandidateLeg) => exposure.get(exposureKey(l)) ?? 0;
+  const fresh = (l: CandidateLeg) => uses(l) === 0 || (l.modelProb >= REPEAT_OK_PROB && uses(l) < MAX_REPEATS);
 
   for (let n = 1; n <= count; n++) {
     let built: CandidateLeg[] = [];
-    // Try strict thresholds first, then relax slightly if the slate is thin.
-    for (const relax of [0, 0.04, 0.08]) {
-      const pool = candidates
-        .filter((l) => eligible(l, cfg, relax))
-        .sort((a, b) => cfg.score(b) - cfg.score(a));
-      const longshots = candidates
-        .filter((l) => cfg.longshotSlots > 0 && isLongshot(l, cfg) && new Date(l.commenceTime).getTime() > Date.now())
-        .sort((a, b) => Number(b.hiddenHitRate) - Number(a.hiddenHitRate) || b.ev - a.ev);
+    // Strict: no repeated subjects. Then relax leg thresholds slightly, and only then allow repeats.
+    attempts: for (const strict of [true, false]) {
+      for (const relax of [0, 0.04, 0.08]) {
+        const ranked = candidates.filter((l) => eligible(l, cfg, relax) && (!strict || fresh(l)));
+        const pool = ranked.sort((a, b) => Number(!fresh(a)) - Number(!fresh(b)) || uses(a) - uses(b) || cfg.score(b) - cfg.score(a));
+        const longshots = candidates
+          .filter((l) => cfg.longshotSlots > 0 && isLongshot(l, cfg) && new Date(l.commenceTime).getTime() > Date.now() && (!strict || fresh(l)))
+          .sort((a, b) => Number(!fresh(a)) - Number(!fresh(b)) || Number(b.hiddenHitRate) - Number(a.hiddenHitRate) || b.ev - a.ev);
 
-      const seed: CandidateLeg[] = [];
-      for (const l of longshots) {
-        if (seed.length >= cfg.longshotSlots) break;
-        if (!usedHeavily.has(l.id) && compatible(seed, l, cfg)) seed.push(l);
+        const seed: CandidateLeg[] = [];
+        for (const l of longshots) {
+          if (seed.length >= cfg.longshotSlots) break;
+          if (!usedHeavily.has(l.id) && compatible(seed, l, cfg)) seed.push(l);
+        }
+        built = fill(pool, seed, cfg, usedHeavily);
+        if (built.length >= cfg.minLegs) break attempts;
       }
-      built = fill(pool, seed, cfg, usedHeavily);
-      if (built.length >= cfg.minLegs) break;
     }
     if (built.length < cfg.minLegs) break;
     tickets.push(makeTicket(sport, tier, n, built));
-    // The next ticket may not reuse the stronger half of this one.
+    // The next ticket may not reuse the stronger half of this one, and every subject now counts as used.
     built.slice(0, Math.ceil(built.length / 2)).forEach((l) => usedHeavily.add(l.id));
+    for (const k of new Set(built.map(exposureKey))) exposure.set(k, (exposure.get(k) ?? 0) + 1);
   }
   return tickets;
 }
 
 export function buildAllTickets(sport: Sport, candidates: CandidateLeg[]): Ticket[] {
-  return TIER_ORDER.flatMap((t) => buildTierTickets(sport, t, candidates));
+  // Safest tiers pick first so they get the strongest legs; longer tickets then spread across other players.
+  const exposure = new Map<string, number>();
+  return TIER_ORDER.flatMap((t) => buildTierTickets(sport, t, candidates, PICKS_PER_TIER, exposure));
 }
 
 export type SortMode = 'probability' | 'edge' | 'payout' | 'streak';

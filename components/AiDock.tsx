@@ -30,7 +30,7 @@ function screenOf(path: string, q: URLSearchParams): { label: string; starters: 
   if (path.startsWith('/build')) {
     return {
       label: 'Build (custom tickets, streak board, line ladder)',
-      starters: ['Find the best rebound streaks tonight', 'Build me a 4-leg ticket of alt team totals', 'Which team totals have the longest streaks?', ...general],
+      starters: ['Best alt unders tonight, with reasons', 'Build me a 4-leg unders ticket', 'Any blocks or steals streaks worth a look?', 'Find the best rebound streaks tonight', ...general],
     };
   }
   if (path.startsWith('/record') || path.startsWith('/results')) {
