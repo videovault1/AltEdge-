@@ -115,6 +115,23 @@ function ticketFields(t: Ticket) {
 }
 
 /** Saves the day's pool and official tickets. Tickets with a game already started are never replaced. */
+/** Readable text for any thrown value, including Supabase's plain error objects. */
+export function errText(e: unknown): string {
+  if (!e) return 'unknown error';
+  if (e instanceof Error) return e.message;
+  if (typeof e === 'object') {
+    const o = e as { message?: string; details?: string; hint?: string; code?: string };
+    const text = [o.message, o.details, o.hint, o.code && `(${o.code})`].filter(Boolean).join(' ');
+    if (text) return text;
+    try {
+      return JSON.stringify(e).slice(0, 300);
+    } catch {
+      /* fall through */
+    }
+  }
+  return String(e);
+}
+
 export async function saveSlate(
   sport: Sport,
   slateDate: string,
@@ -123,12 +140,13 @@ export async function saveSlate(
   summaries: Map<string, string>,
   notes: string[],
   events: number,
-): Promise<{ saved: number; kept: boolean }> {
+): Promise<{ saved: number; kept: boolean; poolError?: string }> {
   const sb = supabaseAdmin();
+  // The tickets matter most: a pool save problem is reported, never allowed to block them.
   const { error: poolErr } = await sb
     .from('slate_pool')
     .upsert({ slate_date: slateDate, sport, legs: pool, events, notes, generated_at: new Date().toISOString() });
-  if (poolErr) throw poolErr;
+  const poolError = poolErr ? errText(poolErr) : undefined;
 
   const { data: existingData } = await sb
     .from('tickets')
@@ -140,7 +158,7 @@ export async function saveSlate(
   const started = existing.some((t: { legs?: { commence_time: string }[] }) =>
     (t.legs ?? []).some((l) => new Date(l.commence_time).getTime() < Date.now()),
   );
-  if (started) return { saved: 0, kept: true };
+  if (started) return { saved: 0, kept: true, poolError };
   if (existing.length) {
     await sb.from('tickets').delete().in('id', existing.map((t: { id: string }) => t.id));
   }
@@ -158,12 +176,12 @@ export async function saveSlate(
       })
       .select('id')
       .single();
-    if (error || !row) throw error ?? new Error('ticket insert failed');
+    if (error || !row) throw new Error(`ticket insert failed: ${errText(error)}`);
     const { error: legErr } = await sb.from('legs').insert(t.legs.map((l, i) => legToRow(l, row.id, i)));
-    if (legErr) throw legErr;
+    if (legErr) throw new Error(`leg insert failed: ${errText(legErr)}`);
     saved++;
   }
-  return { saved, kept: false };
+  return { saved, kept: false, poolError };
 }
 
 /** Logs a tailored suggestion so it is graded and tracked. Same legs, same user, same day = one row. */

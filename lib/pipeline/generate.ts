@@ -32,6 +32,14 @@ import { etCompact, etDate } from '../time';
  * paid = full main + alt lines and player props for both sports.
  */
 export type OddsMode = 'off' | 'free' | 'paid';
+
+/** The stored pool feeds Build and the streak board; keep it a sensible size (best legs first). */
+const MAX_POOL_LEGS = Number(process.env.MAX_POOL_LEGS ?? 4000);
+function capPool(legs: CandidateLeg[]): CandidateLeg[] {
+  if (legs.length <= MAX_POOL_LEGS) return legs;
+  const rank = (l: CandidateLeg) => (l.lineType === 'main' ? 1 : 0) + (l.edge > 0 ? 1 : 0) + Math.min(l.streak, 10) / 10 + l.modelProb;
+  return [...legs].sort((a, b) => rank(b) - rank(a)).slice(0, MAX_POOL_LEGS);
+}
 export function oddsMode(): OddsMode {
   if (!process.env.ODDS_API_KEY) return 'off';
   return process.env.ODDS_MODE === 'paid' ? 'paid' : 'free';
@@ -230,8 +238,10 @@ export async function generateSlate(sport: Sport): Promise<GenerateResult> {
     errors.push(`narrate: ${e instanceof Error ? e.message : e}`);
     return new Map<string, string>();
   });
-  const stored = trimPool(pool);
-  const { saved, kept } = await saveSlate(sport, slateDate, stored, tickets, summaries, notes, games.length);
+  const stored = capPool(trimPool(pool));
+  const poolKB = Math.round(JSON.stringify(stored).length / 1024);
+  const { saved, kept, poolError } = await saveSlate(sport, slateDate, stored, tickets, summaries, notes, games.length);
+  if (poolError) errors.push(`pool not saved (${stored.length} legs, ${poolKB} KB): ${poolError}`);
   await setState(`last_generate_${sport}`, {
     at: new Date().toISOString(),
     slateDate,
@@ -240,6 +250,7 @@ export async function generateSlate(sport: Sport): Promise<GenerateResult> {
     analysed,
     legs: stored.length,
     scanned: pool.length,
+    poolKB,
     tickets: saved,
     kept,
     creditsUsed,

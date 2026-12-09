@@ -1,3 +1,4 @@
+import { errText, setState } from '@/lib/db';
 import { NextResponse } from 'next/server';
 import { cronAuthorized } from '@/lib/cron';
 import { generateSlate } from '@/lib/pipeline/generate';
@@ -15,7 +16,8 @@ export async function GET(req: Request) {
     try {
       results.push(await generateSlate(s));
     } catch (e) {
-      results.push({ sport: s, error: e instanceof Error ? e.message : String(e) });
+      results.push({ sport: s, error: errText(e) });
+      await setState(`last_generate_${s}`, { at: new Date().toISOString(), errors: [errText(e)] }).catch(() => null);
     }
   }
   return NextResponse.json({ results });

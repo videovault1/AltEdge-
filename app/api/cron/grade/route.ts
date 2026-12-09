@@ -1,3 +1,4 @@
+import { errText } from '@/lib/db';
 import { NextResponse } from 'next/server';
 import { cronAuthorized } from '@/lib/cron';
 import { gradePending } from '@/lib/pipeline/grade';
@@ -10,6 +11,6 @@ export async function GET(req: Request) {
   try {
     return NextResponse.json(await gradePending());
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500 });
+    return NextResponse.json({ error: errText(e) }, { status: 500 });
   }
 }

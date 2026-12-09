@@ -4,7 +4,7 @@ import { requireAdmin } from '@/lib/auth';
 import { supabaseAdmin } from '@/lib/supabase/server';
 import { generateSlate } from '@/lib/pipeline/generate';
 import { gradePending } from '@/lib/pipeline/grade';
-import { setState } from '@/lib/db';
+import { errText, setState } from '@/lib/db';
 import { headers } from 'next/headers';
 import { setupStripe, stripeMode } from '@/lib/stripe';
 
@@ -44,7 +44,7 @@ export async function runGenerate(formData: FormData) {
   try {
     await generateSlate(sport);
   } catch (e) {
-    await setState(`last_generate_${sport}`, { at: new Date().toISOString(), errors: [e instanceof Error ? e.message : String(e)] });
+    await setState(`last_generate_${sport}`, { at: new Date().toISOString(), errors: [errText(e)] });
   }
   revalidatePath('/admin');
   revalidatePath('/picks');
@@ -55,7 +55,7 @@ export async function runGrade() {
   try {
     await gradePending();
   } catch (e) {
-    await setState('last_grade', { at: new Date().toISOString(), errors: [e instanceof Error ? e.message : String(e)] });
+    await setState('last_grade', { at: new Date().toISOString(), errors: [errText(e)] });
   }
   revalidatePath('/admin');
   revalidatePath('/record');
@@ -70,7 +70,7 @@ export async function runStripeSetup() {
   try {
     await setupStripe(`${proto}://${host}`);
   } catch (e) {
-    await setState(`stripe_setup_${stripeMode()}`, { at: new Date().toISOString(), errors: [e instanceof Error ? e.message : String(e)] });
+    await setState(`stripe_setup_${stripeMode()}`, { at: new Date().toISOString(), errors: [errText(e)] });
   }
   revalidatePath('/admin');
 }
