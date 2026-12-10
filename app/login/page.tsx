@@ -42,10 +42,20 @@ export default function LoginPage() {
       else if (data.session) {
         router.push('/picks');
         router.refresh();
+      } else if (data.user && (data.user.identities?.length ?? 0) === 0) {
+        // This email already has an account: sign straight in if the password matches, else send them to Sign in.
+        const signIn = await sb.auth.signInWithPassword({ email, password });
+        if (!signIn.error) {
+          router.push('/picks');
+          router.refresh();
+        } else {
+          setMode('in');
+          setMsg('You already have an account with this email. Sign in below.');
+        }
       } else setMsg('Check your email to confirm your address, then sign in to start your free trial.');
     } else {
       const { error } = await sb.auth.signInWithPassword({ email, password });
-      if (error) setMsg(error.message);
+      if (error) setMsg(/invalid login/i.test(error.message) ? 'Wrong email or password.' : error.message);
       else {
         router.push('/picks');
         router.refresh();
