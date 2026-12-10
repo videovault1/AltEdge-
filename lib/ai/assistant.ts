@@ -20,7 +20,11 @@ export interface AssistantReply {
 const STAT_KEYS = Object.keys(STAT_LABELS);
 
 const filterProps = {
-  sport: { type: 'string', enum: ['nba', 'nfl', 'nhl', 'mix'], description: 'mix = all sports together (mixed-sport parlays)' },
+  sport: {
+    type: 'string',
+    enum: ['nba', 'nfl', 'nhl', 'mix', 'mma'],
+    description: 'mix = NBA/NFL/NHL together (mixed-sport parlays). mma = UFC/MMA fights (Build only, no official picks).',
+  },
   stat_keys: { type: 'array', items: { type: 'string', enum: STAT_KEYS }, description: 'Line types to target. margin = spread/moneyline.' },
   line_types: { type: 'array', items: { type: 'string', enum: ['main', 'alt'] } },
   side: { type: 'string', enum: ['Over', 'Under'] },
@@ -63,7 +67,7 @@ const TOOLS = [
     description: 'Every line (main and alts) for one player or team stat, with hit rates and model numbers per rung.',
     input_schema: {
       type: 'object',
-      properties: { sport: filterProps.sport, subject: { type: 'string', description: 'Player name, team name, or "Game" for game totals' }, stat_key: { type: 'string', enum: STAT_KEYS } },
+      properties: { sport: filterProps.sport, subject: { type: 'string', description: 'Player, team or fighter name, or "Game" for game totals (a team or fighter name also finds its game or fight lines)' }, stat_key: { type: 'string', enum: STAT_KEYS } },
       required: ['sport', 'subject', 'stat_key'],
     },
   },
@@ -192,7 +196,7 @@ function screenNote(context?: string): string {
 }
 
 function systemPrompt(): string {
-  return `You are the AltEdge assistant inside a sports betting research app (NBA, NFL and NHL). Today is ${etDate()} (US Eastern).
+  return `You are the AltEdge assistant inside a sports betting research app (NBA, NFL, NHL, plus UFC/MMA in Build). Today is ${etDate()} (US Eastern).
 
 What the app does:
 - Every day it pulls live main and alternate lines (spreads, moneylines, game totals, team totals, player props) from US sportsbooks and scores each line against the last 2 seasons of data: recent form, streaks, head-to-head results, opponent defense, home/road splits, rest and injuries.
@@ -202,6 +206,7 @@ What the app does:
 - Feed: members can post tickets they built in the app (only before the games start) to their profile; results turn green or red automatically. Others can like, comment and follow. Outside picks can't be posted.
 - The assistant (you) opens from the Ask AI bar at the bottom of every screen as a panel the member can resize, clear or close while they keep scrolling.
 - Settings: profile (username, photo, bio), membership and billing (Manage billing to change plan or cancel).
+- UFC/MMA (sport mma) is Build only: never premade picks and never in Mix. Fight lines cover the next week's UFC and PFL cards: moneyline (fight_win), method of victory (win_ko, win_sub, win_dec), goes the distance (distance: Over = yes, Under = no) and total rounds (rounds). The fight-winner model starts from the books' no-vig consensus and adjusts for form (recent results, stoppage losses, layoffs); method, distance and rounds come from both fighters' career win/loss methods and recent fight lengths. Tickets take one leg per fight. For fight questions, use search_lines, streak_board, get_ladder (a fighter's name works for rounds and distance too) or build_ticket with sport mma.
 - Some legs are "Model lines": no sportsbook price was pulled, so the app shows the minimum price worth taking. Tell users to check their own sportsbook and only take it at that price or better.
 
 How to help:

@@ -2,7 +2,7 @@
 import type { InjuryNote, Sport, TeamRef } from '../engine/types';
 import { getJson, memoize } from './http';
 
-const PATH: Record<Sport, string> = { nba: 'basketball/nba', nfl: 'football/nfl', nhl: 'hockey/nhl' };
+const PATH: Record<Sport, string> = { nba: 'basketball/nba', nfl: 'football/nfl', nhl: 'hockey/nhl', mma: 'mma/ufc' };
 const SITE = 'https://site.api.espn.com/apis/site/v2/sports';
 const WEB = 'https://site.web.api.espn.com/apis/common/v3/sports';
 

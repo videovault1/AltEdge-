@@ -3,7 +3,7 @@ import { getJson } from './http';
 import { statFromRow } from './espn';
 import { STAT_LABELS, type Sport } from '../engine/types';
 
-const PATH: Record<Sport, string> = { nba: 'basketball/nba', nfl: 'football/nfl', nhl: 'hockey/nhl' };
+const PATH: Record<Sport, string> = { nba: 'basketball/nba', nfl: 'football/nfl', nhl: 'hockey/nhl', mma: 'mma/ufc' };
 const SITE = 'https://site.api.espn.com/apis/site/v2/sports';
 
 export interface LiveGame {

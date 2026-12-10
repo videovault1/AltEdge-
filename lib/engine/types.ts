@@ -1,16 +1,18 @@
 // Core types shared by the data layer, the engine and the UI.
 
-export type Sport = 'nba' | 'nfl' | 'nhl';
+export type Sport = 'nba' | 'nfl' | 'nhl' | 'mma';
 /** Official tickets can also mix sports. */
 export type SlateSport = Sport | 'mix';
+/** Sports with premade (official) tickets. MMA is Build-only: never premade, never in Mix. */
 export const SPORTS: Sport[] = ['nba', 'nfl', 'nhl'];
 export const SLATE_SPORTS: SlateSport[] = ['nba', 'nfl', 'nhl', 'mix'];
-export const SPORT_LABEL: Record<SlateSport, string> = { nba: 'NBA', nfl: 'NFL', nhl: 'NHL', mix: 'Mix' };
+export const SPORT_LABEL: Record<SlateSport, string> = { nba: 'NBA', nfl: 'NFL', nhl: 'NHL', mma: 'UFC/MMA', mix: 'Mix' };
 
 /** Reads a sport from a query string or body; 'mix' only where mixed slates make sense. */
 export function parseSport(v: unknown, allowMix = true): SlateSport {
   const s = typeof v === 'string' ? v.toLowerCase() : '';
-  if (s === 'nfl' || s === 'nhl') return s;
+  if (s === 'nfl' || s === 'nhl' || s === 'mma') return s;
+  if (s === 'ufc') return 'mma';
   if (s === 'mix' && allowMix) return 'mix';
   return 'nba';
 }
@@ -150,6 +152,12 @@ export interface Ticket {
 }
 
 export const STAT_LABELS: Record<string, string> = {
+  fight_win: 'to win',
+  win_ko: 'by KO/TKO',
+  win_sub: 'by submission',
+  win_dec: 'by decision',
+  distance: 'goes the distance',
+  rounds: 'total rounds',
   goals: 'goals',
   shots_on_goal: 'shots on goal',
   blocked_shots: 'blocked shots',
@@ -186,6 +194,16 @@ export const STAT_LABELS: Record<string, string> = {
   reception_longest: 'longest reception',
   anytime_td: 'anytime TD',
 };
+
+/** Lines with no over/under: a side, a moneyline or a way to win. They show under any side filter. */
+export const SIDELESS = new Set(['margin', 'fight_win', 'win_ko', 'win_sub', 'win_dec']);
+
+/** "Over" / "Under" as a person would say it for this line ("Yes"/"No" for goes the distance). */
+export function sideText(statKey: string, side: Side): string {
+  if (SIDELESS.has(statKey)) return '';
+  if (statKey === 'distance') return side === 'Over' ? 'Yes' : 'No';
+  return side;
+}
 
 /** Count-type stats with small means, modelled as Poisson rather than normal. */
 export const COUNT_STATS = new Set([

@@ -3,18 +3,26 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { LINE_CHOICES } from '@/lib/data/markets';
 import { TIERS, tierForLegs, type CustomRequest, type SortMode, type StreakSort } from '@/lib/engine/tiers';
 import { americanToDecimal, decimalToAmerican } from '@/lib/engine/math';
-import { STAT_LABELS } from '@/lib/engine/types';
+import { SIDELESS, sideText, STAT_LABELS } from '@/lib/engine/types';
 import { fmtOdds, fmtPct, type LegView, type TicketView } from '@/lib/view';
 import { Leg, LegHead, TicketCard } from './TicketCard';
 
-type Sport = 'nba' | 'nfl' | 'nhl' | 'mix';
+type Sport = 'nba' | 'nfl' | 'nhl' | 'mix' | 'mma';
 const SPORT_TABS: [Sport, string][] = [
   ['nba', 'NBA'],
   ['nfl', 'NFL'],
   ['nhl', 'NHL'],
   ['mix', 'Mix'],
+  ['mma', 'UFC'],
 ];
-const DEFAULT_LADDER_STAT: Record<Sport, string> = { nba: 'points', nfl: 'pass_yds', nhl: 'shots_on_goal', mix: 'points' };
+const DEFAULT_LADDER_STAT: Record<Sport, string> = { nba: 'points', nfl: 'pass_yds', nhl: 'shots_on_goal', mix: 'points', mma: 'fight_win' };
+const LADDER_HINT: Record<Sport, string> = {
+  nba: 'Player or team, e.g. Jalen Brunson',
+  nfl: 'Player or team, e.g. Josh Allen',
+  nhl: 'Player or team, e.g. Connor McDavid',
+  mix: 'Player or team',
+  mma: 'Fighter, e.g. Charles Oliveira',
+};
 type Tab = 'build' | 'streaks' | 'ladder' | 'slip';
 
 interface StreakRow {
@@ -191,14 +199,19 @@ export function Builder() {
   const slipDecimal = slip.reduce((d, l) => d * americanToDecimal(l.price), 1);
   const slipProb = slip.reduce((p, l) => p * l.modelProb, 1);
 
-  // Mix offers every sport's line types (the same stat name across sports counts once).
-  const choices = sport === 'mix' ? [...new Map(Object.values(LINE_CHOICES).flat().map((c) => [c.statKey, c])).values()] : LINE_CHOICES[sport];
+  // Mix offers every team sport's line types (the same stat name across sports counts once). Fights stay out of Mix.
+  const choices =
+    sport === 'mix'
+      ? [...new Map((['nba', 'nfl', 'nhl'] as const).flatMap((s) => LINE_CHOICES[s]).map((c) => [c.statKey, c])).values()]
+      : LINE_CHOICES[sport];
+  const groups = [...new Set(choices.map((c) => c.group))];
+  const fights = sport === 'mma';
   const tier = TIERS[tierForLegs(legs)];
 
   const filterPanel = (forBoard: boolean) => (
     <div className="card stack tight">
       <label className="lbl">Line types {stats.length ? `(${stats.length})` : '(all)'}</label>
-      {['Game', 'Player'].map((g) => (
+      {groups.map((g) => (
         <div className="chipset" key={g}>
           {choices
             .filter((c) => c.group === g)
@@ -229,10 +242,16 @@ export function Builder() {
       )}
       <label className="lbl">Odds per leg</label>
       <Seg value={odds} onChange={setOdds} options={Object.entries(ODDS).map(([v, o]) => ({ v, label: o.label }))} />
-      <label className="toggle">
-        <input type="checkbox" checked={h2h} onChange={(e) => setH2h(e.target.checked)} /> Owns the matchup (hit 70%+ vs this opponent)
-      </label>
-      <input placeholder="Team or player (comma separated, optional)" value={who} onChange={(e) => setWho(e.target.value)} />
+      {!fights && (
+        <label className="toggle">
+          <input type="checkbox" checked={h2h} onChange={(e) => setH2h(e.target.checked)} /> Owns the matchup (hit 70%+ vs this opponent)
+        </label>
+      )}
+      <input
+        placeholder={fights ? 'Fighter (comma separated, optional)' : 'Team or player (comma separated, optional)'}
+        value={who}
+        onChange={(e) => setWho(e.target.value)}
+      />
     </div>
   );
 
@@ -245,6 +264,12 @@ export function Builder() {
           </button>
         ))}
       </div>
+      {fights && (
+        <p className="muted small">
+          Fights are Build only: no premade picks. Lines cover the next week&apos;s UFC and PFL cards, one leg per fight per ticket.
+          Method and distance lines are model-priced: take them at the listed price or better.
+        </p>
+      )}
       {/* Overs-only / Unders-only applies to every tab: build, streak board and ladders. */}
       <div className="side-switch" role="group" aria-label="Which side">
         {(
@@ -324,10 +349,10 @@ export function Builder() {
               <div className="card streak" key={s.key}>
                 <div className="streak-head">
                   <div className="grow">
-                    <strong>{s.subject === 'Game' ? s.matchup : s.subject}</strong>
+                    <strong>{s.subject === 'Game' || s.subject === 'Fight' ? s.matchup : s.subject}</strong>
                     <div className="muted small">
                       {STAT_LABELS[s.statKey] ?? s.statKey}
-                      {s.statKey !== 'margin' ? ` ${s.side}` : ''} · {s.matchup}
+                      {sideText(s.statKey, s.side as 'Over' | 'Under') ? ` ${sideText(s.statKey, s.side as 'Over' | 'Under')}` : ''} · {s.matchup}
                     </div>
                   </div>
                   <span className="streak-count">
@@ -351,7 +376,7 @@ export function Builder() {
         <>
           <div className="card stack tight">
             <input
-              placeholder={{ nba: 'Player or team, e.g. Jalen Brunson', nfl: 'Player or team, e.g. Josh Allen', nhl: 'Player or team, e.g. Connor McDavid', mix: 'Player or team' }[sport]}
+              placeholder={LADDER_HINT[sport]}
               value={ladderQuery.subject}
               onChange={(e) => setLadderQuery({ ...ladderQuery, subject: e.target.value })}
             />
@@ -362,7 +387,9 @@ export function Builder() {
                 </option>
               ))}
             </select>
-            <p className="muted small">Team totals and spreads: use the full team name. Game totals: type Game.</p>
+            <p className="muted small">
+              {fights ? 'Total rounds and goes the distance: type either fighter.' : 'Team totals and spreads: a team name works. Game totals: type Game or either team.'}
+            </p>
             <button type="button" className="btn" disabled={busy || !ladderQuery.subject} onClick={() => openLadder(ladderQuery.subject, ladderQuery.stat)}>
               Show the ladder
             </button>
@@ -375,7 +402,7 @@ export function Builder() {
               {ladder.rows.length === 0 && <div className="empty">No lines found today. Check the spelling, or this market isn&apos;t posted yet.</div>}
               <LegHead addable />
               <ul className="legs">
-                {ladder.rows.filter((l) => side === 'any' || (l.track?.side ?? (/\bUnder\b/.test(l.selection) ? 'Under' : 'Over')) === side).map((l) => (
+                {ladder.rows.filter((l) => side === 'any' || SIDELESS.has(l.statKey ?? '') || (l.side ?? l.track?.side ?? (/\bUnder\b/.test(l.selection) ? 'Under' : 'Over')) === side).map((l) => (
                   <Leg key={l.id} l={l} action={{ on: inSlip(l), onClick: () => toggleSlip(l) }} />
                 ))}
               </ul>

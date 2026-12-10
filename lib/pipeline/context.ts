@@ -16,7 +16,7 @@ import {
 } from '../data/espn';
 import { mapLimit } from '../data/http';
 
-const MAX_PLAYERS_PER_GAME: Record<Sport, number> = { nba: 16, nfl: 18, nhl: 18 };
+const MAX_PLAYERS_PER_GAME: Record<Sport, number> = { nba: 16, nfl: 18, nhl: 18, mma: 0 };
 const OUT_STATUSES = ['out', 'doubtful', 'suspension', 'injured reserve'];
 const isOut = (s: string) => OUT_STATUSES.some((x) => s.toLowerCase().includes(x));
 

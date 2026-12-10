@@ -5,8 +5,10 @@ import { currentSeason, getPlayerGames, getScoreboard, statFromRow, type Scorebo
 import { supabaseAdmin } from '../supabase/server';
 import { setState, type LegRow } from '../db';
 import { etCompact } from '../time';
+import { getBoutResult, type BoutResult } from '../data/mma';
+import { gradeMmaLeg } from '../engine/mma';
 
-const FINAL_AFTER_MS: Record<Sport, number> = { nba: 2.75 * 3600e3, nfl: 3.5 * 3600e3, nhl: 3 * 3600e3 };
+const FINAL_AFTER_MS: Record<Sport, number> = { nba: 2.75 * 3600e3, nfl: 3.5 * 3600e3, nhl: 3 * 3600e3, mma: 0.5 * 3600e3 };
 const VOID_AFTER_MS = 48 * 3600e3;
 
 function settle(actual: number, line: number, side: 'Over' | 'Under'): 'won' | 'lost' | 'push' {
@@ -33,6 +35,12 @@ export async function gradePending(): Promise<{ graded: number; voided: number; 
     return boardCache.get(k)!;
   };
 
+  const boutCache = new Map<string, Promise<BoutResult | undefined>>();
+  const bout = (ref: string) => {
+    if (!boutCache.has(ref)) boutCache.set(ref, getBoutResult(ref).catch(() => undefined));
+    return boutCache.get(ref)!;
+  };
+
   let graded = 0;
   let voided = 0;
   const touched = new Set<string>();
@@ -41,6 +49,22 @@ export async function gradePending(): Promise<{ graded: number; voided: number; 
     try {
       const started = new Date(leg.commence_time).getTime();
       if (now - started < FINAL_AFTER_MS[leg.sport]) continue;
+
+      if (leg.sport === 'mma') {
+        // Fights: ESPN's bout result (winner, method, when it ended). Cancelled fights are void.
+        const r = leg.espn_event_id ? await bout(leg.espn_event_id) : undefined;
+        const g = r
+          ? gradeMmaLeg({ statKey: leg.stat_key, side: leg.side, line: Number(leg.line), subjectId: leg.subject_espn_id }, r)
+          : undefined;
+        const result = g?.result ?? (now - started > VOID_AFTER_MS ? 'void' : undefined);
+        if (!result) continue;
+        await sb.from('legs').update({ result, actual: g?.actual ?? null, graded_at: new Date().toISOString() }).eq('id', leg.id);
+        touched.add(leg.ticket_id);
+        if (result === 'void') voided++;
+        else graded++;
+        continue;
+      }
+
       const days = [etCompact(new Date(started)), etCompact(new Date(started + 86400e3))];
       const games = (await Promise.all(days.map((d) => board(leg.sport, d)))).flat();
       const game =

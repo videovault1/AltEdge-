@@ -4,6 +4,7 @@ import { requireAdmin } from '@/lib/auth';
 import { supabaseAdmin } from '@/lib/supabase/server';
 import { generateSlate } from '@/lib/pipeline/generate';
 import { generateMix } from '@/lib/pipeline/mix';
+import { generateMma } from '@/lib/pipeline/mma';
 import { parseSport } from '@/lib/engine/types';
 import { gradePending } from '@/lib/pipeline/grade';
 import { errText, setState } from '@/lib/db';
@@ -45,6 +46,7 @@ export async function runGenerate(formData: FormData) {
   const sport = parseSport(formData.get('sport'));
   try {
     if (sport === 'mix') await generateMix();
+    else if (sport === 'mma') await generateMma();
     else await generateSlate(sport);
   } catch (e) {
     await setState(`last_generate_${sport}`, { at: new Date().toISOString(), errors: [errText(e)] });

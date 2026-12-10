@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 import { cronAuthorized } from '@/lib/cron';
 import { generateSlate } from '@/lib/pipeline/generate';
 import { generateMix } from '@/lib/pipeline/mix';
+import { generateMma } from '@/lib/pipeline/mma';
 import { parseSport, SLATE_SPORTS, type SlateSport } from '@/lib/engine/types';
 
 export const maxDuration = 300;
@@ -16,7 +17,7 @@ export async function GET(req: Request) {
   const results = [];
   for (const s of sports) {
     try {
-      results.push(s === 'mix' ? await generateMix() : await generateSlate(s));
+      results.push(s === 'mix' ? await generateMix() : s === 'mma' ? await generateMma() : await generateSlate(s));
     } catch (e) {
       results.push({ sport: s, error: errText(e) });
       await setState(`last_generate_${s}`, { at: new Date().toISOString(), errors: [errText(e)] }).catch(() => null);

@@ -4,7 +4,7 @@ import { getJson } from './http';
 import { MARKETS } from './markets';
 
 const BASE = 'https://api.the-odds-api.com/v4';
-export const SPORT_KEY: Record<Sport, string> = { nba: 'basketball_nba', nfl: 'americanfootball_nfl', nhl: 'icehockey_nhl' };
+export const SPORT_KEY: Record<Sport, string> = { nba: 'basketball_nba', nfl: 'americanfootball_nfl', nhl: 'icehockey_nhl', mma: 'mma_mixed_martial_arts' };
 
 const DEFAULT_BOOKS = 'draftkings,fanduel,betmgm,fanatics,hardrockbet,hardrockbet_fl';
 
@@ -33,7 +33,7 @@ export interface EventOdds extends OddsEvent {
 }
 
 export let lastQuota: { remaining?: string; used?: string } = {};
-const trackQuota = (r: Response) => {
+export const lastQuotaUpdate = (r: Response) => {
   lastQuota = {
     remaining: r.headers.get('x-requests-remaining') ?? lastQuota.remaining,
     used: r.headers.get('x-requests-used') ?? lastQuota.used,
@@ -46,7 +46,7 @@ export async function getEvents(sport: Sport, fromIso: string, toIso: string): P
   const url =
     `${BASE}/sports/${SPORT_KEY[sport]}/events?apiKey=${key()}` +
     `&commenceTimeFrom=${strip(fromIso)}&commenceTimeTo=${strip(toIso)}`;
-  return getJson<OddsEvent[]>(url, { onResponse: trackQuota });
+  return getJson<OddsEvent[]>(url, { onResponse: lastQuotaUpdate });
 }
 
 /** Odds for one event across the configured books. Costs (markets returned) credits. */
@@ -55,7 +55,7 @@ export async function getEventOdds(sport: Sport, eventId: string, markets: strin
   const url =
     `${BASE}/sports/${SPORT_KEY[sport]}/events/${eventId}/odds?apiKey=${key()}` +
     `&bookmakers=${books}&markets=${markets.join(',')}&oddsFormat=american&dateFormat=iso`;
-  return getJson<EventOdds>(url, { onResponse: trackQuota, timeoutMs: 30000 });
+  return getJson<EventOdds>(url, { onResponse: lastQuotaUpdate, timeoutMs: 30000 });
 }
 
 interface Raw {

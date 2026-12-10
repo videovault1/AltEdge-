@@ -49,6 +49,7 @@ const FREE_MARKETS: Record<Sport, string[]> = {
   nba: ['alternate_team_totals', 'alternate_totals'], // the core study: alt team totals + alt game totals
   nfl: [],
   nhl: [],
+  mma: [],
 };
 const FREE_MONTHLY_CREDITS = Number(process.env.ODDS_FREE_CREDITS ?? 500);
 const PAID_RUN_CAP = Number(process.env.ODDS_RUN_CAP ?? 700);

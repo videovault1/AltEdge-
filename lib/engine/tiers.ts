@@ -1,5 +1,5 @@
 // Builds the daily tickets: 2 per risk tier, each tier with its own leg-count range.
-import type { CandidateLeg, SlateSport, Ticket, Tier } from './types';
+import { SIDELESS, type CandidateLeg, type SlateSport, type Ticket, type Tier } from './types';
 import { americanToDecimal, decimalToAmerican } from './math';
 
 export interface TierConfig {
@@ -107,6 +107,8 @@ export function compatible(legs: CandidateLeg[], leg: CandidateLeg, cfg: Pick<Ti
   }
   const sameGame = legs.filter((l) => l.oddsEventId === leg.oddsEventId);
   if (sameGame.length >= cfg.maxPerGame) return false;
+  // Fights: one leg per bout (a win, a method and a round count can contradict each other).
+  if (leg.sport === 'mma' && sameGame.length) return false;
   // Scoring legs in the same game must point the same way (no team over + game under).
   const isPts = (l: CandidateLeg) => isTotal(l) && l.statKey !== 'margin';
   if (isPts(leg) && sameGame.some((l) => isPts(l) && l.side !== leg.side)) return false;
@@ -318,7 +320,7 @@ export function filterPool(candidates: CandidateLeg[], req: Partial<CustomReques
       (!req.statKeys?.length || req.statKeys.includes(l.statKey)) &&
       (!req.subjectTypes?.length || req.subjectTypes.includes(l.subjectType)) &&
       (!req.lineTypes?.length || req.lineTypes.includes(l.lineType)) &&
-      (!req.side || l.side === req.side || l.statKey === 'margin') &&
+      (!req.side || l.side === req.side || SIDELESS.has(l.statKey)) &&
       l.modelProb >= (req.minLegProb ?? 0) &&
       l.modelProb <= (req.maxLegProb ?? 1) &&
       l.price >= (req.minPrice ?? -100000) &&
@@ -425,7 +427,19 @@ export function streakBoard(candidates: CandidateLeg[], req: Partial<CustomReque
 
 /** Every rung of one subject's ladder (main + alts), for the line explorer. */
 export function ladderFor(candidates: CandidateLeg[], subject: string, statKey: string): CandidateLeg[] {
-  return candidates
-    .filter((l) => lc(l.subjectName) === lc(subject) && l.statKey === statKey)
-    .sort((a, b) => (a.side === b.side ? a.line - b.line : a.side.localeCompare(b.side)));
+  const q = lc(subject.trim());
+  const sorted = (legs: CandidateLeg[]) => legs.sort((a, b) => (a.side === b.side ? a.line - b.line : a.side.localeCompare(b.side)));
+  const forStat = candidates.filter((l) => l.statKey === statKey);
+  const exact = forStat.filter((l) => lc(l.subjectName) === q);
+  if (exact.length || !q) return sorted(exact);
+  // Partial names ("Oliveira", "Brunson"), or a fighter / team name for a fight or game line.
+  const near = forStat.filter(
+    (l) =>
+      lc(l.subjectName).includes(q) ||
+      ((l.subjectType === 'game' || l.subjectType === 'team') && [l.homeTeam.name, l.awayTeam.name, l.matchup].some((x) => lc(x).includes(q))),
+  );
+  if (!near.length) return [];
+  // One ladder only: the first subject in the first matching game.
+  const first = near[0];
+  return sorted(near.filter((l) => l.oddsEventId === first.oddsEventId && l.subjectName === first.subjectName));
 }

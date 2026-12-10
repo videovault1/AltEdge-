@@ -86,6 +86,8 @@ export const MARKETS: Record<Sport, Record<string, MarketDef>> = {
     ),
     player_goal_scorer_anytime: { subjectType: 'player', statKey: 'goals', group: 'Player props', yesNo: true },
   },
+  // Fights are read by lib/data/mma.ts (fight winner + total rounds from the bulk odds endpoint).
+  mma: {},
 };
 
 /** Default markets pulled each day. Each market costs 1 Odds API credit per game. Override with env. */
@@ -154,6 +156,7 @@ const DEFAULT_MARKETS: Record<Sport, string[]> = {
     'player_total_saves_alternate',
     'player_power_play_points',
   ],
+  mma: [],
 };
 
 export function marketsFor(sport: Sport): string[] {
@@ -203,5 +206,13 @@ export const LINE_CHOICES: Record<Sport, { statKey: string; label: string; group
     { statKey: 'blocked_shots', label: 'Blocked shots', group: 'Player' },
     { statKey: 'saves', label: 'Saves', group: 'Player' },
     { statKey: 'pp_points', label: 'PP points', group: 'Player' },
+  ],
+  mma: [
+    { statKey: 'fight_win', label: 'Moneyline', group: 'Fight' },
+    { statKey: 'rounds', label: 'Total rounds', group: 'Fight' },
+    { statKey: 'distance', label: 'Goes the distance', group: 'Fight' },
+    { statKey: 'win_ko', label: 'Wins by KO/TKO', group: 'Method' },
+    { statKey: 'win_sub', label: 'Wins by submission', group: 'Method' },
+    { statKey: 'win_dec', label: 'Wins by decision', group: 'Method' },
   ],
 };

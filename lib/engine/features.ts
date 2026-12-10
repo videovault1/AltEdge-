@@ -14,6 +14,8 @@ export const PARAMS: Record<Sport, SportParams> = {
   nba: { halfLife: 12, recentN: 10, sdWindow: 40, minSample: 8, venueMin: 8 },
   nfl: { halfLife: 5, recentN: 5, sdWindow: 20, minSample: 5, venueMin: 4 },
   nhl: { halfLife: 12, recentN: 10, sdWindow: 40, minSample: 8, venueMin: 8 },
+  // Fights are priced by lib/engine/mma.ts; these only keep the table complete.
+  mma: { halfLife: 4, recentN: 5, sdWindow: 10, minSample: 3, venueMin: 99 },
 };
 
 export function clears(value: number, line: number, side: Side): boolean {
@@ -48,7 +50,7 @@ export interface Projection {
 }
 
 /** Home-court / home-field advantage in points, used for spreads and moneylines. */
-const HOME_EDGE: Record<Sport, number> = { nba: 2.2, nfl: 1.6, nhl: 0.25 };
+const HOME_EDGE: Record<Sport, number> = { nba: 2.2, nfl: 1.6, nhl: 0.25, mma: 0 };
 
 function projectSeries(
   history: GameLogEntry[],

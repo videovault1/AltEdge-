@@ -1,5 +1,5 @@
 // UI view models shared by server pages and client components (no server imports here).
-import type { CandidateLeg, Ticket, Tier } from './engine/types';
+import type { CandidateLeg, Sport, Ticket, Tier } from './engine/types';
 
 /** What live tracking needs to find a leg's number in the game's box score. */
 export interface LegTrack {
@@ -18,6 +18,7 @@ export interface LegView {
   track?: LegTrack;
   subject?: string;
   statKey?: string;
+  side?: 'Over' | 'Under';
   selection: string;
   label: string;
   matchup: string;
@@ -60,7 +61,8 @@ export function legFromCandidate(l: CandidateLeg): LegView {
     id: l.id,
     subject: l.subjectName,
     statKey: l.statKey,
-    track: l.espnEventId
+    side: l.side,
+    track: l.espnEventId && l.sport !== 'mma'
       ? { sport: l.sport, eventId: l.espnEventId, subjectType: l.subjectType, subjectId: l.subjectEspnId, statKey: l.statKey, side: l.side, line: l.line }
       : undefined,
     selection: l.selection,
@@ -124,7 +126,7 @@ interface RowLike {
     streak: number;
     hit_l10: string;
     h2h: string;
-    sport?: 'nba' | 'nfl' | 'nhl';
+    sport?: Sport;
     espn_event_id?: string | null;
     subject_type?: 'team' | 'game' | 'player';
     subject_espn_id?: string | null;
@@ -152,7 +154,7 @@ export function ticketFromRow(r: RowLike): TicketView {
     tracked: r.source === 'tailored',
     legs: (r.legs ?? []).map((l) => ({
       track:
-        l.espn_event_id && l.sport && l.subject_type && l.stat_key && l.side && l.line !== undefined
+        l.espn_event_id && l.sport && l.sport !== 'mma' && l.subject_type && l.stat_key && l.side && l.line !== undefined
           ? {
               sport: l.sport,
               eventId: l.espn_event_id,
