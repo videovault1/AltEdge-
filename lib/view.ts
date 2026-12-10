@@ -50,6 +50,8 @@ export interface TicketView {
   status?: string;
   summary?: string | null;
   tracked?: boolean;
+  /** A built draft the owner can still add to their record (before any game starts). */
+  canTrack?: boolean;
   /** Owner can still share it to the feed (their own app-built ticket, before any game starts). */
   canPost?: boolean;
   posted?: boolean;
@@ -84,7 +86,7 @@ export function legFromCandidate(l: CandidateLeg): LegView {
   };
 }
 
-export function ticketFromEngine(t: Ticket, id?: string): TicketView {
+export function ticketFromEngine(t: Ticket, id?: string, tracked = false): TicketView {
   return {
     id,
     tier: t.tier,
@@ -93,7 +95,8 @@ export function ticketFromEngine(t: Ticket, id?: string): TicketView {
     decimalOdds: t.decimalOdds,
     modelProb: t.modelProb,
     edge: t.edge,
-    tracked: !!id,
+    tracked: !!id && tracked,
+    canTrack: !!id && !tracked,
     canPost: !!id,
     status: 'pending',
     legs: t.legs.map(legFromCandidate),
@@ -103,6 +106,7 @@ export function ticketFromEngine(t: Ticket, id?: string): TicketView {
 interface RowLike {
   id: string;
   source?: string;
+  tracked?: boolean | null;
   tier: Tier;
   ticket_no: number;
   american_odds: number;
@@ -151,7 +155,7 @@ export function ticketFromRow(r: RowLike): TicketView {
     edge: Number(r.edge),
     status: r.status,
     summary: r.summary,
-    tracked: r.source === 'tailored',
+    tracked: r.source === 'tailored' && r.tracked !== false,
     legs: (r.legs ?? []).map((l) => ({
       track:
         l.espn_event_id && l.sport && l.sport !== 'mma' && l.subject_type && l.stat_key && l.side && l.line !== undefined

@@ -14,7 +14,7 @@ export interface ChatMessage {
 
 export interface AssistantReply {
   text: string;
-  tickets: (Ticket & { id: string })[];
+  tickets: (Ticket & { id: string; tracked: boolean })[];
 }
 
 const STAT_KEYS = Object.keys(STAT_LABELS);
@@ -73,7 +73,8 @@ const TOOLS = [
   },
   {
     name: 'build_ticket',
-    description: 'Build a tailored ticket from today\'s lines to the user\'s spec. The ticket is saved and tracked automatically and shown to the user as a card.',
+    description:
+      "Build a tailored ticket from today's lines to the user's spec. It is shown to the user as a card with a Track this bet button; it only counts on their record if they tap Track (before the first game starts).",
     input_schema: {
       type: 'object',
       properties: { ...filterProps, legs: { type: 'integer', minimum: 1, maximum: 15 }, sort: { type: 'string', enum: ['probability', 'edge', 'payout', 'streak'] }, max_per_game: { type: 'integer', minimum: 1, maximum: 4 } },
@@ -136,7 +137,7 @@ function brief(l: CandidateLeg) {
   };
 }
 
-async function runTool(name: string, input: Input, userId: string, built: (Ticket & { id: string })[]): Promise<unknown> {
+async function runTool(name: string, input: Input, userId: string, built: (Ticket & { id: string; tracked: boolean })[]): Promise<unknown> {
   const sport = parseSport(input.sport);
   if (name === 'get_record') return getRecord(userId);
   if (name === 'get_official_picks') {
@@ -182,9 +183,9 @@ async function runTool(name: string, input: Input, userId: string, built: (Ticke
   if (name === 'build_ticket') {
     const t = buildCustomTicket(sport, pool, req);
     if (!t) return { error: 'No legs match those filters with a positive edge today. Loosen a filter (streak, odds range, line types).' };
-    const id = await saveTailored(userId, t, 'assistant', req);
-    built.push({ ...t, id });
-    return { tracked: true, id, odds: t.americanOdds, modelHit: Math.round(t.modelProb * 1000) / 10, legs: t.legs.map(brief) };
+    const { id, tracked } = await saveTailored(userId, t, 'assistant', req);
+    built.push({ ...t, id, tracked });
+    return { tracked, id, odds: t.americanOdds, modelHit: Math.round(t.modelProb * 1000) / 10, legs: t.legs.map(brief) };
   }
   return { error: `Unknown tool ${name}` };
 }
@@ -202,7 +203,7 @@ What the app does:
 - Every day it pulls live main and alternate lines (spreads, moneylines, game totals, team totals, player props) from US sportsbooks and scores each line against the last 2 seasons of data: recent form, streaks, head-to-head results, opponent defense, home/road splits, rest and injuries.
 - Official picks: 2 tickets per tier for each sport (NBA, NFL, NHL), each sport's tickets built only from that sport, plus a Mix slate of mixed-sport tickets. Super Safe (1-2 legs), Safe (3-5), Risky (6-9), Very Risky (10+). Found on the Picks tab; tap a leg for its reasoning.
 - Build tab: an Overs only / Unders only switch at the top applies to every Build tool. Users choose the line types (including blocks and steals), main vs alt, streak length, odds range and legs, and get a tailored ticket. Streak board and line ladder live there too.
-- Record tab: every official and tailored ticket is graded automatically after games end. The official record is public; a member's own builds are private to them.
+- Record tab: official tickets and every build the member chose to track are graded automatically after games end. Builds are not tracked automatically: the member taps "Track this bet" on the ticket (before its first game starts) to add it to their record; posting it to the feed also tracks it. The official record is public; a member's own builds are private to them.
 - Feed: members can post tickets they built in the app (only before the games start) to their profile; results turn green or red automatically. Others can like, comment and follow. Outside picks can't be posted.
 - The assistant (you) opens from the Ask AI bar at the bottom of every screen as a panel the member can resize, clear or close while they keep scrolling.
 - Settings: profile (username, photo, bio), membership and billing (Manage billing to change plan or cancel).
@@ -214,7 +215,7 @@ How to help:
 - When suggesting several tickets or legs, spread them across different players and teams. Repeat a player only for a near-certain line (90%+ model) and say why.
 - Alternate unders: team totals and game totals have plenty. Sportsbooks rarely post alternate unders on player props, so player unders are usually main lines. Blocks, steals and turnovers are covered too.
 - Explain picks using the reasons and numbers the tools return. Model % is the engine's estimated hit chance; edge is model % minus the book's implied %.
-- When a user describes what they want (sport, stats, streaks, risk, number of legs), call build_ticket. It is tracked automatically; say so briefly.
+- When a user describes what they want (sport, stats, streaks, risk, number of legs), call build_ticket. It is not on their record until they tap Track this bet on the card; mention that briefly.
 - For questions the tools can't answer (a specific player-vs-player history, splits not in the data), use web_search; StatMuse is good for natural-language stat questions. Mention the source.
 - Use only numbers from tools or search results. Never invent stats, lines or odds.
 - Be honest about risk: parlays multiply the book's margin, long parlays usually lose, streaks end, and no pick is guaranteed. Never tell anyone to bet more than they can afford to lose. If someone seems to be chasing losses or in trouble, point them to the National Problem Gambling Helpline: call or text 1-800-MY-RESET (Florida: 888-ADMIT-IT).
@@ -223,7 +224,7 @@ How to help:
 
 export async function chat(history: ChatMessage[], userId: string, context?: string): Promise<AssistantReply> {
   if (!process.env.ANTHROPIC_API_KEY) return { text: 'The assistant is not configured yet (ANTHROPIC_API_KEY missing).', tickets: [] };
-  const built: (Ticket & { id: string })[] = [];
+  const built: (Ticket & { id: string; tracked: boolean })[] = [];
   const messages: Message[] = history
     .slice(-12)
     .map((m) => ({ role: m.role, content: m.content }));

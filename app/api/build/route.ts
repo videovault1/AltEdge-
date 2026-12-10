@@ -19,6 +19,7 @@ export async function POST(req: Request) {
   if (!ticket) {
     return NextResponse.json({ error: 'Nothing matches those filters with a positive edge. Loosen the streak, odds range or line types.' }, { status: 404 });
   }
-  const id = await saveTailored(viewer.userId, ticket, 'builder', request);
-  return NextResponse.json({ ticket: ticketFromEngine(ticket, id), slateDate, short: ticket.legs.length < request.legs });
+  // Saved as a draft: it counts on the member's record only if they tap Track.
+  const { id, tracked } = await saveTailored(viewer.userId, ticket, 'builder', request);
+  return NextResponse.json({ ticket: ticketFromEngine(ticket, id, tracked), slateDate, short: ticket.legs.length < request.legs });
 }

@@ -28,6 +28,8 @@ export async function POST(req: Request) {
     const dup = String(error.code) === '23505';
     return NextResponse.json({ error: dup ? 'Already posted.' : 'Could not post.' }, { status: dup ? 409 : 500 });
   }
+  // A posted pick is graded in public, so it goes on the member's record too.
+  await sb.from('tickets').update({ tracked: true }).eq('id', ticket.id);
   return NextResponse.json({ id: data!.id });
 }
 

@@ -3,7 +3,7 @@ import type { Sport } from '../engine/types';
 import { americanToDecimal } from '../engine/math';
 import { currentSeason, getPlayerGames, getScoreboard, statFromRow, type ScoreboardGame } from '../data/espn';
 import { supabaseAdmin } from '../supabase/server';
-import { setState, type LegRow } from '../db';
+import { deleteStaleDrafts, errText, setState, type LegRow } from '../db';
 import { etCompact } from '../time';
 import { getBoutResult, type BoutResult } from '../data/mma';
 import { gradeMmaLeg } from '../engine/mma';
@@ -26,7 +26,15 @@ export async function gradePending(): Promise<{ graded: number; voided: number; 
     .eq('result', 'pending')
     .lt('commence_time', new Date(now - FINAL_AFTER_MS.nba).toISOString())
     .limit(3000);
-  const legs = (data ?? []) as LegRow[];
+  // Only tickets that count: official ones and builds the member chose to track (drafts are skipped).
+  const pending = (data ?? []) as LegRow[];
+  const ticketIds = [...new Set(pending.map((l) => l.ticket_id))];
+  const tracked = new Set<string>();
+  for (let i = 0; i < ticketIds.length; i += 300) {
+    const { data: rows } = await sb.from('tickets').select('id').in('id', ticketIds.slice(i, i + 300)).eq('tracked', true);
+    for (const r of (rows ?? []) as { id: string }[]) tracked.add(r.id);
+  }
+  const legs = pending.filter((l) => tracked.has(l.ticket_id));
 
   const boardCache = new Map<string, Promise<ScoreboardGame[]>>();
   const board = (sport: Sport, day: string) => {
@@ -134,6 +142,7 @@ export async function gradePending(): Promise<{ graded: number; voided: number; 
     settled++;
   }
 
-  await setState('last_grade', { at: new Date().toISOString(), graded, voided, tickets: settled, errors: errors.slice(0, 20), touched: touched.size });
+  const draftsCleared = await deleteStaleDrafts().catch((e) => (errors.push(`drafts: ${errText(e)}`), 0));
+  await setState('last_grade', { at: new Date().toISOString(), graded, voided, tickets: settled, errors: errors.slice(0, 20), touched: touched.size, draftsCleared });
   return { graded, voided, tickets: settled, errors };
 }

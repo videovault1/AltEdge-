@@ -414,7 +414,7 @@ export function Builder() {
       {tab === 'slip' && (
         <div className="stack">
           {slip.length === 0 ? (
-            <div className="empty">Tap + on any line in the Streak board or Line ladder to hand-pick your own ticket. The model grades it and tracks it.</div>
+            <div className="empty">Tap + on any line in the Streak board or Line ladder to hand-pick your own ticket. The model grades it; tap Track if you want it on your Record.</div>
           ) : (
             <>
               <div className="card">
@@ -432,7 +432,7 @@ export function Builder() {
                 ))}
               </ul>
               <button type="button" className="btn primary big" disabled={busy} onClick={() => build(slip.map((l) => l.id!).filter(Boolean))}>
-                {busy ? 'Saving…' : 'Track this slip'}
+                {busy ? 'Building…' : 'Build this slip'}
               </button>
             </>
           )}

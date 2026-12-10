@@ -61,6 +61,8 @@ export interface TicketRow {
   status: 'pending' | 'won' | 'lost' | 'push';
   settled_decimal: number | null;
   created_at: string;
+  /** Built tickets count on the member's record only once they tap Track. */
+  tracked?: boolean;
   legs?: LegRow[];
 }
 
@@ -184,14 +186,17 @@ export async function saveSlate(
   return { saved, kept: false, poolError };
 }
 
-/** Logs a tailored suggestion so it is graded and tracked. Same legs, same user, same day = one row. */
+/**
+ * Saves a built ticket as a draft: it isn't graded or counted until the member taps Track.
+ * Same legs, same user, same day = one row (a repeat build returns the existing one, tracked or not).
+ */
 export async function saveTailored(
   userId: string,
   ticket: Ticket,
   origin: 'builder' | 'assistant',
   request: unknown,
   summary?: string,
-): Promise<string> {
+): Promise<{ id: string; tracked: boolean }> {
   const sb = supabaseAdmin();
   const slateDate = etDate();
   const fingerprint = createHash('sha1')
@@ -199,22 +204,57 @@ export async function saveTailored(
     .digest('hex');
   const { data: found } = await sb
     .from('tickets')
-    .select('id')
+    .select('id, tracked')
     .eq('source', 'tailored')
     .eq('user_id', userId)
     .eq('slate_date', slateDate)
     .eq('fingerprint', fingerprint)
     .maybeSingle();
-  if (found) return found.id as string;
+  if (found) return { id: found.id as string, tracked: found.tracked !== false };
   const { data: row, error } = await sb
     .from('tickets')
-    .insert({ source: 'tailored', origin, user_id: userId, slate_date: slateDate, fingerprint, request, summary: summary ?? null, ...ticketFields(ticket) })
+    .insert({ source: 'tailored', origin, user_id: userId, slate_date: slateDate, fingerprint, request, summary: summary ?? null, tracked: false, ...ticketFields(ticket) })
     .select('id')
     .single();
   if (error || !row) throw error ?? new Error('ticket insert failed');
   const { error: legErr } = await sb.from('legs').insert(ticket.legs.map((l, i) => legToRow(l, row.id, i)));
   if (legErr) throw legErr;
-  return row.id as string;
+  return { id: row.id as string, tracked: false };
+}
+
+/** The member approves a built ticket: from now on it is graded and counts on their record. Only before any game starts. */
+export async function trackTicket(userId: string, ticketId: string): Promise<{ ok: true } | { error: string; status: number }> {
+  const sb = supabaseAdmin();
+  const { data: t } = await sb
+    .from('tickets')
+    .select('id, user_id, source, tracked, legs(commence_time)')
+    .eq('id', ticketId)
+    .maybeSingle<{ id: string; user_id: string | null; source: string; tracked: boolean; legs: { commence_time: string }[] }>();
+  if (!t || t.source !== 'tailored' || t.user_id !== userId) return { error: 'Not your ticket.', status: 403 };
+  if (t.tracked) return { ok: true };
+  if (!t.legs.length || t.legs.some((l) => new Date(l.commence_time).getTime() <= Date.now())) {
+    return { error: 'Too late to track: a game on this ticket has started.', status: 400 };
+  }
+  const { error } = await sb.from('tickets').update({ tracked: true }).eq('id', t.id);
+  return error ? { error: 'Could not track it. Try again.', status: 500 } : { ok: true };
+}
+
+/** Drafts nobody tracked, once they can't be tracked anymore (a game started) or after a week. */
+export async function deleteStaleDrafts(): Promise<number> {
+  const sb = supabaseAdmin();
+  const { data } = await sb
+    .from('tickets')
+    .select('id, created_at, legs(commence_time)')
+    .eq('source', 'tailored')
+    .eq('tracked', false)
+    .lt('created_at', new Date(Date.now() - 6 * 3600e3).toISOString())
+    .limit(1000);
+  const now = Date.now();
+  const stale = ((data ?? []) as { id: string; created_at: string; legs: { commence_time: string }[] }[])
+    .filter((t) => !t.legs.length || t.legs.some((l) => new Date(l.commence_time).getTime() <= now) || now - new Date(t.created_at).getTime() > 7 * 86400e3)
+    .map((t) => t.id);
+  for (let i = 0; i < stale.length; i += 200) await sb.from('tickets').delete().in('id', stale.slice(i, i + 200));
+  return stale.length;
 }
 
 type Pool = { legs: CandidateLeg[]; slateDate: string | null; generatedAt: string | null };
@@ -291,6 +331,7 @@ export async function getUserTickets(userId: string, limit = 30): Promise<(Ticke
     .select('*, legs(*)')
     .eq('source', 'tailored')
     .eq('user_id', userId)
+    .eq('tracked', true)
     .order('created_at', { ascending: false })
     .limit(limit);
   const rows = sortLegs((data ?? []) as TicketRow[]) as (TicketRow & { posted?: boolean })[];
@@ -376,11 +417,12 @@ export async function getRecord(userId?: string) {
   const sb = supabaseAdmin();
   const { data: tickets } = await sb
     .from('tickets')
-    .select('id, source, user_id, tier, status, settled_decimal, decimal_odds, origin')
+    .select('id, source, user_id, tier, status, settled_decimal, decimal_odds, origin, tracked')
     .limit(10000);
-  const all = (tickets ?? []) as { id: string; source: string; user_id: string | null; tier: string; status: string; settled_decimal: number | null; decimal_odds: number; origin: string | null }[];
+  const all = (tickets ?? []) as { id: string; source: string; user_id: string | null; tier: string; status: string; settled_decimal: number | null; decimal_odds: number; origin: string | null; tracked: boolean | null }[];
   const official = all.filter((t) => t.source === 'official');
-  const tailored = all.filter((t) => t.source === 'tailored');
+  // A member's record counts only the builds they chose to track.
+  const tailored = all.filter((t) => t.source === 'tailored' && t.tracked !== false);
   const byTier = (['super_safe', 'safe', 'risky', 'very_risky'] as const).map((tier) =>
     tally(tier, official.filter((t) => t.tier === tier)),
   );

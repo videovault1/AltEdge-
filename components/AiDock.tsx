@@ -196,7 +196,7 @@ export function AiDock() {
       <div className="aidock-body" ref={body}>
         {msgs.length === 0 && (
           <>
-            <p className="muted small">Ask about anything on this screen, or describe a ticket and I&apos;ll build it. Everything I build is tracked.</p>
+            <p className="muted small">Ask about anything on this screen, or describe a ticket and I&apos;ll build it. Tap Track this bet on any ticket you want on your Record.</p>
             <div className="starters">
               {screen.starters.map((s) => (
                 <button type="button" key={s} className="starter" onClick={() => send(s)}>

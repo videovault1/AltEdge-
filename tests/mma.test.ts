@@ -14,7 +14,7 @@ import {
 } from '../lib/engine/mma';
 import { buildCustomTicket, compatible, filterPool, ladderFor, streakBoard } from '../lib/engine/tiers';
 import { parseSport, SIDELESS, sideText } from '../lib/engine/types';
-import { legFromCandidate } from '../lib/view';
+import { legFromCandidate, ticketFromEngine, ticketFromRow } from '../lib/view';
 
 // --- ESPN result text and names
 assert.equal(methodOf({ name: 'kotko', displayName: 'KO/TKO' }), 'ko');
@@ -148,3 +148,20 @@ assert.equal(gradeMmaLeg(leg('fight_win'), { completed: false, method: 'other', 
 console.log(
   `MMA tests passed. ${legs.length} legs for one 5-rounder; Oliveira ML ${(mlO.modelProb * 100).toFixed(1)}% (fair ${(fair * 100).toFixed(1)}%), by sub ${(get('win_sub', 'Charles Oliveira').modelProb * 100).toFixed(0)}%, distance ${(yes.modelProb * 100).toFixed(0)}%, o2.5 rounds ${(r25.modelProb * 100).toFixed(0)}% at ${r25.price}`,
 );
+
+// --- built tickets are drafts until the member taps Track
+{
+  const built = buildCustomTicket('mma', pool, { legs: 2 })!;
+  const draft = ticketFromEngine(built, 'tid');
+  assert.equal(draft.tracked, false);
+  assert.equal(draft.canTrack, true);
+  assert.equal(draft.canPost, true, 'posting is still allowed (it also tracks)');
+  const kept = ticketFromEngine(built, 'tid', true);
+  assert.ok(kept.tracked && !kept.canTrack);
+  assert.ok(!ticketFromEngine(built).canTrack, 'no id, nothing to track');
+  const row = { id: 'r', source: 'tailored', tier: built.tier, ticket_no: 1, american_odds: 100, decimal_odds: 2, model_prob: 0.5, edge: 0, status: 'pending', summary: null };
+  assert.equal(ticketFromRow({ ...row, tracked: false }).tracked, false);
+  assert.equal(ticketFromRow({ ...row, tracked: true }).tracked, true);
+  assert.equal(ticketFromRow({ ...row, source: 'official' }).tracked, false);
+  console.log('Draft / track flags passed.');
+}

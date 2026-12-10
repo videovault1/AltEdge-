@@ -234,7 +234,9 @@ button.t-head { cursor: pointer; }
   background: var(--panel-3); color: var(--accent); font-size: 17px; font-weight: 800; cursor: pointer;
 }
 .add.on { background: var(--accent); color: var(--accent-ink); }
-.post-to-feed { display: flex; gap: 8px; padding: 0 14px 14px; flex-wrap: wrap; }
+.track-bet { display: flex; align-items: center; gap: 6px 10px; flex-wrap: wrap; padding: 12px 14px; border-top: 1px solid var(--line); }
+.track-bet .notice { width: 100%; margin: 0; }
+.post-to-feed { display: flex; align-items: center; gap: 8px; padding: 0 14px 14px; flex-wrap: wrap; }
 .post-to-feed input { flex: 1; min-width: 160px; }
 
 /* streak board */

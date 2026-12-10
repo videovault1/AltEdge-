@@ -19,6 +19,8 @@ function Chevron({ up }: { up?: boolean }) {
  */
 export function TicketCard({ t, title, collapsible = false, defaultOpen = true }: { t: TicketView; title?: string; collapsible?: boolean; defaultOpen?: boolean }) {
   const [open, setOpen] = useState(!collapsible || defaultOpen);
+  // Builds start as drafts; the member taps Track (or posts it) to put it on their record.
+  const [tracked, setTracked] = useState(!!t.tracked);
   const tier = TIERS[t.tier];
   const pct = t.modelProb < 0.1 ? fmtPct(t.modelProb, 1) : fmtPct(t.modelProb);
   const settled = t.status && t.status !== 'pending' ? t.status : null;
@@ -94,8 +96,16 @@ export function TicketCard({ t, title, collapsible = false, defaultOpen = true }
               <Leg key={`${l.selection}-${i}`} l={l} live={lives[i]} />
             ))}
           </ul>
-          {t.tracked && <div className="tracked">Tracked on your Record{t.canPost ? ' · only you see it unless you post it' : ''}</div>}
-          {t.id && t.canPost && !t.posted && notStarted(t) && <PostToFeed ticketId={t.id} />}
+          {tracked ? (
+            <div className="tracked">Tracked on your Record{t.canPost ? ' · only you see it unless you post it' : ''}</div>
+          ) : t.id && t.canTrack ? (
+            notStarted(t) ? (
+              <TrackBet ticketId={t.id} onTracked={() => setTracked(true)} />
+            ) : (
+              <div className="muted small">Not tracked: a game on this ticket has started.</div>
+            )
+          ) : null}
+          {t.id && t.canPost && !t.posted && notStarted(t) && <PostToFeed ticketId={t.id} tracked={tracked} onPosted={() => setTracked(true)} />}
         </>
       )}
     </article>
@@ -115,7 +125,35 @@ export function LegHead({ addable }: { addable?: boolean }) {
   );
 }
 
-function PostToFeed({ ticketId }: { ticketId: string }) {
+/** Adds a built ticket to the member's own record. Nothing is tracked until they tap this. */
+function TrackBet({ ticketId, onTracked }: { ticketId: string; onTracked: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  async function track() {
+    setBusy(true);
+    setErr(null);
+    try {
+      const res = await fetch('/api/track', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ticketId }) });
+      const d = await res.json().catch(() => ({}));
+      if (res.ok) onTracked();
+      else setErr(d.error ?? 'Could not track it.');
+    } catch {
+      setErr('Network error');
+    }
+    setBusy(false);
+  }
+  return (
+    <div className="track-bet">
+      <button type="button" className="btn primary" disabled={busy} onClick={track}>
+        {busy ? 'Tracking…' : 'Track this bet'}
+      </button>
+      <span className="muted small">Not on your Record until you tap Track.</span>
+      {err && <p className="notice">{err}</p>}
+    </div>
+  );
+}
+
+function PostToFeed({ ticketId, tracked, onPosted }: { ticketId: string; tracked: boolean; onPosted: () => void }) {
   const [open, setOpen] = useState(false);
   const [caption, setCaption] = useState('');
   const [state, setState] = useState<'idle' | 'busy' | 'done'>('idle');
@@ -128,8 +166,10 @@ function PostToFeed({ ticketId }: { ticketId: string }) {
       body: JSON.stringify({ ticketId, caption }),
     });
     const d = await res.json();
-    if (res.ok) setState('done');
-    else {
+    if (res.ok) {
+      setState('done');
+      onPosted();
+    } else {
       setErr(d.error);
       setState('idle');
     }
@@ -140,6 +180,7 @@ function PostToFeed({ ticketId }: { ticketId: string }) {
       {open ? (
         <>
           <input value={caption} maxLength={500} onChange={(e) => setCaption(e.target.value)} placeholder="Say something about it (optional)" />
+          {!tracked && <span className="muted small">Posting also tracks it on your Record.</span>}
           <button type="button" className="btn small primary" disabled={state === 'busy'} onClick={post}>
             Post
           </button>
