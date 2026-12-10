@@ -60,7 +60,7 @@ export default function LoginPage() {
       <img src="/brand/logo.webp" alt="AltEdge" className="hero-logo" />
       <h1>{mode === 'in' ? 'Sign in' : `Start your ${TRIAL_HOURS}-hour free trial`}</h1>
       <p className="muted">
-        {mode === 'in' ? 'Welcome back.' : 'No card needed. Daily NBA and NFL picks in 4 risk tiers, a pick builder, streak board and AI assistant.'}
+        {mode === 'in' ? 'Welcome back.' : 'No card needed. Daily NBA, NFL and NHL picks in 4 risk tiers, mixed-sport parlays, a pick builder, streak board and AI assistant.'}
       </p>
       <form onSubmit={submit} className="stack">
         <input type="email" required placeholder="Email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" />

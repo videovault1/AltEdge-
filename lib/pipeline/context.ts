@@ -16,7 +16,7 @@ import {
 } from '../data/espn';
 import { mapLimit } from '../data/http';
 
-const MAX_PLAYERS_PER_GAME: Record<Sport, number> = { nba: 16, nfl: 18 };
+const MAX_PLAYERS_PER_GAME: Record<Sport, number> = { nba: 16, nfl: 18, nhl: 18 };
 const OUT_STATUSES = ['out', 'doubtful', 'suspension', 'injured reserve'];
 const isOut = (s: string) => OUT_STATUSES.some((x) => s.toLowerCase().includes(x));
 
@@ -65,6 +65,12 @@ async function keyAbsences(sport: Sport, injuries: Injury[], teamGames: Map<stri
       const adj = -0.25 * ppg * weight;
       return { player: inj.player, teamId: inj.teamId, status: inj.status, teamAdj: adj, usageTag: 'scorer', note: `${inj.player} ${inj.status.toUpperCase()} (${ppg.toFixed(1)} ppg)${tail}` };
     }
+    if (sport === 'nhl') {
+      // A top scorer out takes a little off his team's goals; depth players barely move it.
+      const ppg = avg('points');
+      if (ppg < 0.75) return undefined;
+      return { player: inj.player, teamId: inj.teamId, status: inj.status, teamAdj: -0.15 * weight, usageTag: 'scorer', note: `${inj.player} ${inj.status.toUpperCase()} (${ppg.toFixed(2)} pts/game)${tail}` };
+    }
     if (inj.position === 'QB' && avg('pass_yds') >= 150) {
       return { player: inj.player, teamId: inj.teamId, status: inj.status, teamAdj: -3.5 * weight, usageTag: 'qb', note: `QB ${inj.player} ${inj.status.toUpperCase()}${tail}` };
     }
@@ -95,7 +101,7 @@ export interface EventContextOutput {
 export async function buildEventContexts(input: EventContextInput): Promise<EventContextOutput> {
   const { sport, home, away, commenceTime, lines, injuries } = input;
   const season = currentSeason(sport);
-  const recentN = sport === 'nba' ? 10 : 5;
+  const recentN = sport === 'nfl' ? 5 : 10;
   const contexts = new Map<string, SubjectContext>();
   const subjectIds = new Map<string, string>();
 

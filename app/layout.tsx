@@ -13,7 +13,7 @@ const inter = Inter({ subsets: ['latin'], display: 'swap', variable: '--font-int
 
 export const metadata: Metadata = {
   title: APP_NAME,
-  description: 'Streak and matchup driven alt-line picks for the NBA and NFL',
+  description: 'Streak and matchup driven alt-line picks for the NBA, NFL and NHL',
   appleWebApp: { capable: true, title: APP_NAME, statusBarStyle: 'black-translucent' },
 };
 

@@ -13,6 +13,7 @@ export interface SportParams {
 export const PARAMS: Record<Sport, SportParams> = {
   nba: { halfLife: 12, recentN: 10, sdWindow: 40, minSample: 8, venueMin: 8 },
   nfl: { halfLife: 5, recentN: 5, sdWindow: 20, minSample: 5, venueMin: 4 },
+  nhl: { halfLife: 12, recentN: 10, sdWindow: 40, minSample: 8, venueMin: 8 },
 };
 
 export function clears(value: number, line: number, side: Side): boolean {
@@ -47,7 +48,7 @@ export interface Projection {
 }
 
 /** Home-court / home-field advantage in points, used for spreads and moneylines. */
-const HOME_EDGE: Record<Sport, number> = { nba: 2.2, nfl: 1.6 };
+const HOME_EDGE: Record<Sport, number> = { nba: 2.2, nfl: 1.6, nhl: 0.25 };
 
 function projectSeries(
   history: GameLogEntry[],
@@ -108,11 +109,14 @@ function projectSeries(
   }
 
   const sdRaw = stdev(vals.slice(0, p.sdWindow));
+  // Spread of outcomes never assumed tighter than these (hockey scores are small numbers).
   const floor = isMargin
-    ? sport === 'nba' ? 10 : 11
+    ? sport === 'nba' ? 10 : sport === 'nhl' ? 2.2 : 11
     : subjectType === 'player'
-      ? Math.max(1, base * 0.15)
-      : Math.max(4, base * 0.06);
+      ? Math.max(sport === 'nhl' ? 0.6 : 1, base * 0.15)
+      : sport === 'nhl'
+        ? Math.max(1, base * 0.3)
+        : Math.max(4, base * 0.06);
   return { mean: base, sd: Math.max(sdRaw, floor), recentAvg, seasonAvg, allAvg, h2hAvg, venueAvg, oppAdj, restAdj, notes };
 }
 
@@ -166,7 +170,8 @@ export function modelProbability(
   streak: number,
   oppositeStreak: number,
 ): ModelResult {
-  const useCount = COUNT_STATS.has(statKey) && proj.mean < 10;
+  // Goals, shots and other small counts follow a Poisson shape; hockey team and game goals too.
+  const useCount = (COUNT_STATS.has(statKey) || (sport === 'nhl' && statKey !== 'margin')) && proj.mean < 10;
   const over = useCount ? probOverPoisson(line, proj.mean) : probOverNormal(line, proj.mean, proj.sd);
   const distProb = side === 'Over' ? over : 1 - over;
 

@@ -1,6 +1,19 @@
 // Core types shared by the data layer, the engine and the UI.
 
-export type Sport = 'nba' | 'nfl';
+export type Sport = 'nba' | 'nfl' | 'nhl';
+/** Official tickets can also mix sports. */
+export type SlateSport = Sport | 'mix';
+export const SPORTS: Sport[] = ['nba', 'nfl', 'nhl'];
+export const SLATE_SPORTS: SlateSport[] = ['nba', 'nfl', 'nhl', 'mix'];
+export const SPORT_LABEL: Record<SlateSport, string> = { nba: 'NBA', nfl: 'NFL', nhl: 'NHL', mix: 'Mix' };
+
+/** Reads a sport from a query string or body; 'mix' only where mixed slates make sense. */
+export function parseSport(v: unknown, allowMix = true): SlateSport {
+  const s = typeof v === 'string' ? v.toLowerCase() : '';
+  if (s === 'nfl' || s === 'nhl') return s;
+  if (s === 'mix' && allowMix) return 'mix';
+  return 'nba';
+}
 export type Tier = 'super_safe' | 'safe' | 'risky' | 'very_risky';
 export type Side = 'Over' | 'Under';
 export type SubjectType = 'team' | 'game' | 'player';
@@ -124,7 +137,7 @@ export interface CandidateLeg {
 }
 
 export interface Ticket {
-  sport: Sport;
+  sport: SlateSport;
   tier: Tier;
   ticketNo: number;
   legs: CandidateLeg[];
@@ -137,6 +150,11 @@ export interface Ticket {
 }
 
 export const STAT_LABELS: Record<string, string> = {
+  goals: 'goals',
+  shots_on_goal: 'shots on goal',
+  blocked_shots: 'blocked shots',
+  saves: 'saves',
+  pp_points: 'power play points',
   margin: 'spread',
   moneyline: 'moneyline',
   team_points: 'team total',
@@ -179,4 +197,8 @@ export const COUNT_STATS = new Set([
   'pass_interceptions',
   'receptions',
   'anytime_td',
+  'goals',
+  'shots_on_goal',
+  'blocked_shots',
+  'pp_points',
 ]);

@@ -4,7 +4,7 @@ import { getJson } from './http';
 import { MARKETS } from './markets';
 
 const BASE = 'https://api.the-odds-api.com/v4';
-export const SPORT_KEY: Record<Sport, string> = { nba: 'basketball_nba', nfl: 'americanfootball_nfl' };
+export const SPORT_KEY: Record<Sport, string> = { nba: 'basketball_nba', nfl: 'americanfootball_nfl', nhl: 'icehockey_nhl' };
 
 const DEFAULT_BOOKS = 'draftkings,fanduel,betmgm,fanatics,hardrockbet,hardrockbet_fl';
 
@@ -95,7 +95,7 @@ export function parseEventOdds(
           subject = 'Game';
           side = o.name === 'Under' ? 'Under' : 'Over';
           point = o.point ?? NaN;
-        } else if (def.statKey === 'anytime_td') {
+        } else if (def.yesNo) {
           if (o.name === 'No') continue;
           subject = o.description ?? o.name;
           side = 'Over';

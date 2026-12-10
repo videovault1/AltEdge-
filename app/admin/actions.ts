@@ -3,6 +3,8 @@ import { revalidatePath } from 'next/cache';
 import { requireAdmin } from '@/lib/auth';
 import { supabaseAdmin } from '@/lib/supabase/server';
 import { generateSlate } from '@/lib/pipeline/generate';
+import { generateMix } from '@/lib/pipeline/mix';
+import { parseSport } from '@/lib/engine/types';
 import { gradePending } from '@/lib/pipeline/grade';
 import { errText, setState } from '@/lib/db';
 import { headers } from 'next/headers';
@@ -40,9 +42,10 @@ export async function removeAllowlist(formData: FormData) {
 
 export async function runGenerate(formData: FormData) {
   await requireAdmin();
-  const sport = formData.get('sport') === 'nfl' ? 'nfl' : 'nba';
+  const sport = parseSport(formData.get('sport'));
   try {
-    await generateSlate(sport);
+    if (sport === 'mix') await generateMix();
+    else await generateSlate(sport);
   } catch (e) {
     await setState(`last_generate_${sport}`, { at: new Date().toISOString(), errors: [errText(e)] });
   }

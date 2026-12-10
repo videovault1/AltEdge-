@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { getOfficialHistory, getRecord, type ResultFilter } from '@/lib/db';
 import { TIERS, TIER_ORDER } from '@/lib/engine/tiers';
-import type { Sport, Tier } from '@/lib/engine/types';
+import type { SlateSport, Tier } from '@/lib/engine/types';
 import { ticketFromRow } from '@/lib/view';
 import { TicketCard } from '@/components/TicketCard';
 import { RecordLineCard } from '@/components/RecordLine';
@@ -18,14 +18,20 @@ const RESULTS: { key?: ResultFilter; label: string }[] = [
   { key: 'lost', label: 'Losses' },
   { key: 'push', label: 'Pushes' },
 ];
-const SPORTS: { key?: Sport; label: string }[] = [{ label: 'Both' }, { key: 'nba', label: 'NBA' }, { key: 'nfl', label: 'NFL' }];
+const SPORTS: { key?: SlateSport; label: string }[] = [
+  { label: 'All' },
+  { key: 'nba', label: 'NBA' },
+  { key: 'nfl', label: 'NFL' },
+  { key: 'nhl', label: 'NHL' },
+  { key: 'mix', label: 'Mix' },
+];
 
 /** Public: the official picks' record and every graded ticket behind it. Today's open picks stay members-only. */
 export default async function ResultsPage({ searchParams }: { searchParams: Promise<Search> }) {
   const sp = await searchParams;
   const tier = TIER_ORDER.includes(sp.tier as Tier) ? (sp.tier as Tier) : undefined;
   const result = RESULTS.some((r) => r.key === sp.result) ? (sp.result as ResultFilter) : undefined;
-  const sport = sp.sport === 'nba' || sp.sport === 'nfl' ? sp.sport : undefined;
+  const sport = SPORTS.some((x) => x.key === sp.sport) ? (sp.sport as SlateSport) : undefined;
   const page = Math.max(0, Number(sp.page) || 0);
 
   const [rec, hist] = await Promise.all([getRecord(), getOfficialHistory({ tier, result, sport, page })]);
@@ -38,7 +44,7 @@ export default async function ResultsPage({ searchParams }: { searchParams: Prom
     return `/results${qs ? `?${qs}` : ''}#history`;
   };
 
-  const heading = [tier ? TIERS[tier].label : 'All tiers', sport?.toUpperCase(), result ? RESULTS.find((r) => r.key === result)!.label.toLowerCase() : null]
+  const heading = [tier ? TIERS[tier].label : 'All tiers', sport && SPORTS.find((x) => x.key === sport)?.label, result ? RESULTS.find((r) => r.key === result)!.label.toLowerCase() : null]
     .filter(Boolean)
     .join(' · ');
 

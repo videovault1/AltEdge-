@@ -5,6 +5,8 @@ export interface MarketDef {
   subjectType: SubjectType;
   statKey: string;
   group: string; // UI grouping
+  /** "Yes/No" markets like anytime TD or anytime goal: Yes = Over 0.5 */
+  yesNo?: boolean;
 }
 
 const GAME: Record<string, MarketDef> = {
@@ -66,7 +68,23 @@ export const MARKETS: Record<Sport, Record<string, MarketDef>> = {
       },
       'Player props',
     ),
-    player_anytime_td: { subjectType: 'player', statKey: 'anytime_td', group: 'Player props' },
+    player_anytime_td: { subjectType: 'player', statKey: 'anytime_td', group: 'Player props', yesNo: true },
+  },
+  nhl: {
+    ...GAME,
+    ...props(
+      {
+        player_points: 'points',
+        player_goals: 'goals',
+        player_assists: 'assists',
+        player_shots_on_goal: 'shots_on_goal',
+        player_blocked_shots: 'blocked_shots',
+        player_power_play_points: 'pp_points',
+        player_total_saves: 'saves',
+      },
+      'Player props',
+    ),
+    player_goal_scorer_anytime: { subjectType: 'player', statKey: 'goals', group: 'Player props', yesNo: true },
   },
 };
 
@@ -116,10 +134,30 @@ const DEFAULT_MARKETS: Record<Sport, string[]> = {
     'player_reception_yds_alternate',
     'player_anytime_td',
   ],
+  nhl: [
+    'h2h',
+    'spreads',
+    'alternate_spreads',
+    'totals',
+    'alternate_totals',
+    'team_totals',
+    'alternate_team_totals',
+    'player_points',
+    'player_points_alternate',
+    'player_goal_scorer_anytime',
+    'player_assists',
+    'player_shots_on_goal',
+    'player_shots_on_goal_alternate',
+    'player_blocked_shots',
+    'player_blocked_shots_alternate',
+    'player_total_saves',
+    'player_total_saves_alternate',
+    'player_power_play_points',
+  ],
 };
 
 export function marketsFor(sport: Sport): string[] {
-  const env = process.env[sport === 'nba' ? 'ODDS_MARKETS_NBA' : 'ODDS_MARKETS_NFL'];
+  const env = process.env[`ODDS_MARKETS_${sport.toUpperCase()}`];
   const list = env ? env.split(',').map((s) => s.trim()).filter(Boolean) : DEFAULT_MARKETS[sport];
   return list.filter((m) => MARKETS[sport][m]);
 }
@@ -153,5 +191,17 @@ export const LINE_CHOICES: Record<Sport, { statKey: string; label: string; group
     { statKey: 'rush_reception_yds', label: 'Rush+Rec yds', group: 'Player' },
     { statKey: 'anytime_td', label: 'Anytime TD', group: 'Player' },
     { statKey: 'pass_completions', label: 'Completions', group: 'Player' },
+  ],
+  nhl: [
+    { statKey: 'margin', label: 'Puck line / ML', group: 'Game' },
+    { statKey: 'game_points', label: 'Game total', group: 'Game' },
+    { statKey: 'team_points', label: 'Team total', group: 'Game' },
+    { statKey: 'points', label: 'Points', group: 'Player' },
+    { statKey: 'goals', label: 'Goals', group: 'Player' },
+    { statKey: 'assists', label: 'Assists', group: 'Player' },
+    { statKey: 'shots_on_goal', label: 'Shots on goal', group: 'Player' },
+    { statKey: 'blocked_shots', label: 'Blocked shots', group: 'Player' },
+    { statKey: 'saves', label: 'Saves', group: 'Player' },
+    { statKey: 'pp_points', label: 'PP points', group: 'Player' },
   ],
 };

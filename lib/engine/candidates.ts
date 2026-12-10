@@ -104,6 +104,7 @@ function selectionText(line: MarketLine, home: TeamRef, away: TeamRef): string {
     return `${team} ${spread > 0 ? '+' : ''}${spread}`;
   }
   if (line.statKey === 'anytime_td') return `${line.subjectName} anytime TD`;
+  if (line.statKey === 'goals' && line.side === 'Over' && line.point === 0.5) return `${line.subjectName} anytime goal`;
   if (line.subjectType === 'game') return `${short(away)}/${short(home)} ${line.side} ${line.point}`;
   if (line.subjectType === 'team') return `${teamShort(line.subjectName, home, away)} team ${line.side} ${line.point}`;
   return `${line.subjectName} ${line.side} ${line.point} ${stat}`;

@@ -19,7 +19,7 @@ const HIDDEN = ['/subscribe', '/accept', '/login', '/terms'];
 function screenOf(path: string, q: URLSearchParams): { label: string; starters: string[] } {
   const general = ['How does this app work?'];
   if (path.startsWith('/picks')) {
-    const sport = q.get('sport') === 'nfl' ? 'NFL' : 'NBA';
+    const sport = ({ nfl: 'NFL', nhl: 'NHL', mix: 'Mix (all sports)' } as Record<string, string>)[q.get('sport') ?? ''] ?? 'NBA';
     const tierKey = (TIER_ORDER as string[]).includes(q.get('tier') ?? '') ? (q.get('tier') as Tier) : 'safe';
     const tier = TIERS[tierKey].label;
     return {

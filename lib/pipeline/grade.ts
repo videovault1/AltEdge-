@@ -6,7 +6,7 @@ import { supabaseAdmin } from '../supabase/server';
 import { setState, type LegRow } from '../db';
 import { etCompact } from '../time';
 
-const FINAL_AFTER_MS: Record<Sport, number> = { nba: 2.75 * 3600e3, nfl: 3.5 * 3600e3 };
+const FINAL_AFTER_MS: Record<Sport, number> = { nba: 2.75 * 3600e3, nfl: 3.5 * 3600e3, nhl: 3 * 3600e3 };
 const VOID_AFTER_MS = 48 * 3600e3;
 
 function settle(actual: number, line: number, side: 'Over' | 'Under'): 'won' | 'lost' | 'push' {

@@ -5,7 +5,7 @@ export default function manifest(): MetadataRoute.Manifest {
   return {
     name: 'AltEdge',
     short_name: 'AltEdge',
-    description: 'Streak and matchup driven alt-line picks for the NBA and NFL',
+    description: 'Streak and matchup driven alt-line picks for the NBA, NFL and NHL',
     start_url: '/picks',
     display: 'standalone',
     background_color: '#0a0e13',

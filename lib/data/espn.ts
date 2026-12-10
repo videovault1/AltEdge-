@@ -2,15 +2,15 @@
 import type { InjuryNote, Sport, TeamRef } from '../engine/types';
 import { getJson, memoize } from './http';
 
-const PATH: Record<Sport, string> = { nba: 'basketball/nba', nfl: 'football/nfl' };
+const PATH: Record<Sport, string> = { nba: 'basketball/nba', nfl: 'football/nfl', nhl: 'hockey/nhl' };
 const SITE = 'https://site.api.espn.com/apis/site/v2/sports';
 const WEB = 'https://site.web.api.espn.com/apis/common/v3/sports';
 
-/** ESPN season label: NBA 2026-27 is 2027; NFL 2026 season (incl. Jan/Feb playoffs) is 2026. */
+/** ESPN season label: NBA/NHL 2026-27 is 2027; NFL 2026 season (incl. Jan/Feb playoffs) is 2026. */
 export function currentSeason(sport: Sport, now = new Date()): number {
   const y = now.getUTCFullYear();
   const m = now.getUTCMonth();
-  if (sport === 'nba') return m >= 8 ? y + 1 : y;
+  if (sport === 'nba' || sport === 'nhl') return m >= 8 ? y + 1 : y;
   return m >= 2 ? y : y - 1;
 }
 
@@ -36,11 +36,13 @@ export const getTeams = memoize(async (sport: Sport): Promise<EspnTeam[]> => {
 
 /** Matches a sportsbook team name ("Los Angeles Clippers") to an ESPN team ("LA Clippers"). */
 export function matchTeam(teams: EspnTeam[], name: string): EspnTeam | undefined {
-  const n = name.toLowerCase();
+  // Accents differ between sources ("Montréal Canadiens" vs "Montreal Canadiens").
+  const fold = (x: string) => x.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const n = fold(name);
   return (
-    teams.find((t) => t.name.toLowerCase() === n) ??
-    teams.find((t) => n.endsWith(` ${t.nickname.toLowerCase()}`)) ??
-    teams.find((t) => n.includes(t.nickname.toLowerCase()))
+    teams.find((t) => fold(t.name) === n) ??
+    teams.find((t) => n.endsWith(` ${fold(t.nickname)}`)) ??
+    teams.find((t) => n.includes(fold(t.nickname)))
   );
 }
 
@@ -240,7 +242,18 @@ export function statFromRow(statKey: string, s: Record<string, number>): number 
   const z = (k: string) => s[k] ?? 0;
   switch (statKey) {
     case 'points':
-      return g('points');
+      // NHL box scores list goals and assists but not always points.
+      return g('points') ?? (s.goals !== undefined || s.assists !== undefined ? z('goals') + z('assists') : undefined);
+    case 'goals':
+      return g('goals');
+    case 'shots_on_goal':
+      return g('shotsTotal') ?? g('shots') ?? g('shotsOnGoal');
+    case 'blocked_shots':
+      return g('blockedShots') ?? g('shotsBlocked');
+    case 'saves':
+      return g('saves');
+    case 'pp_points':
+      return g('powerPlayPoints') ?? (s.powerPlayGoals !== undefined || s.powerPlayAssists !== undefined ? z('powerPlayGoals') + z('powerPlayAssists') : undefined);
     case 'rebounds':
       return g('totalRebounds');
     case 'assists':

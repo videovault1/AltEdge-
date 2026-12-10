@@ -57,7 +57,7 @@ export async function ensurePrices(): Promise<Record<PlanKey, string>> {
   }
   const missing = (Object.keys(LOOKUP) as PlanKey[]).filter((k) => !ids[k]);
   if (missing.length) {
-    const product = found.data[0]?.product ?? (await stripe<{ id: string }>('POST', '/products', { name: 'AltEdge Membership', description: 'Daily NBA and NFL picks, research tools and AI assistant.' })).id;
+    const product = found.data[0]?.product ?? (await stripe<{ id: string }>('POST', '/products', { name: 'AltEdge Membership', description: 'Daily NBA, NFL and NHL picks, research tools and AI assistant.' })).id;
     for (const plan of missing) {
       const spec = PRICE_SPEC[plan];
       const p = await stripe<StripePrice>('POST', '/prices', {

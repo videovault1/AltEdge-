@@ -1,7 +1,7 @@
 // Model ladders: when no sportsbook price is pulled for a stat (free data mode), build the
 // alt lines books typically hang (X+ milestones, alt totals, alt spreads) around the subject's
 // recent level. The candidate builder then prices each rung from the model.
-import type { MarketLine, Side, SubjectType } from './types';
+import type { MarketLine, Side, Sport, SubjectType } from './types';
 
 interface LadderSpec {
   step: number;
@@ -35,6 +35,24 @@ export const LADDER_SPECS: Record<string, LadderSpec> = {
   anytime_td: { step: 1, sides: ['Over'], rungs: 0, fixed: [0.5] },
 };
 
+/** Hockey numbers are small: goals, puck lines and per-player counts move in ones. */
+export const NHL_LADDER_SPECS: Record<string, LadderSpec> = {
+  team_points: { step: 1, sides: ['Over', 'Under'], rungs: 2 },
+  game_points: { step: 1, sides: ['Over', 'Under'], rungs: 2 },
+  margin: { step: 1, sides: ['Over'], rungs: 2 },
+  points: { step: 1, sides: ['Over', 'Under'], rungs: 1 },
+  goals: { step: 1, sides: ['Over'], rungs: 0, fixed: [0.5] },
+  assists: { step: 1, sides: ['Over'], rungs: 0, fixed: [0.5] },
+  shots_on_goal: { step: 1, sides: ['Over', 'Under'], rungs: 2 },
+  blocked_shots: { step: 1, sides: ['Over', 'Under'], rungs: 1 },
+  saves: { step: 3, sides: ['Over', 'Under'], rungs: 2 },
+  pp_points: { step: 1, sides: ['Over'], rungs: 0, fixed: [0.5] },
+};
+
+export function ladderSpec(statKey: string, sport: Sport = 'nba'): LadderSpec | undefined {
+  return sport === 'nhl' ? NHL_LADDER_SPECS[statKey] : LADDER_SPECS[statKey];
+}
+
 function median(xs: number[]): number {
   const s = [...xs].sort((a, b) => a - b);
   const m = Math.floor(s.length / 2);
@@ -50,8 +68,9 @@ export function modelLadder(
   subjectName: string,
   statKey: string,
   recentValues: number[],
+  sport: Sport = 'nba',
 ): MarketLine[] {
-  const spec = LADDER_SPECS[statKey];
+  const spec = ladderSpec(statKey, sport);
   if (!spec || recentValues.length < 5) return [];
   const centre = median(recentValues.slice(0, 15));
   let points: number[];

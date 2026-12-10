@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { requireAccess } from '@/lib/auth';
 import { getOfficialTickets, getSlateMeta } from '@/lib/db';
 import { TIERS, TIER_ORDER } from '@/lib/engine/tiers';
-import type { Sport, Tier } from '@/lib/engine/types';
+import { parseSport, SLATE_SPORTS, SPORT_LABEL, type Tier } from '@/lib/engine/types';
 import { ticketFromRow } from '@/lib/view';
 import { formatDay } from '@/lib/time';
 import { TicketCard } from '@/components/TicketCard';
@@ -12,7 +12,7 @@ export const dynamic = 'force-dynamic';
 export default async function PicksPage({ searchParams }: { searchParams: Promise<{ sport?: string; tier?: string }> }) {
   await requireAccess();
   const sp = await searchParams;
-  const sport: Sport = sp.sport === 'nfl' ? 'nfl' : 'nba';
+  const sport = parseSport(sp.sport);
   const tier: Tier = (TIER_ORDER as string[]).includes(sp.tier ?? '') ? (sp.tier as Tier) : 'safe';
   const meta = await getSlateMeta(sport);
   const rows = meta ? await getOfficialTickets(sport, meta.slateDate) : [];
@@ -24,9 +24,9 @@ export default async function PicksPage({ searchParams }: { searchParams: Promis
       <div className="picks-top">
         <span className="muted small">{meta ? `${formatDay(meta.slateDate)} · ${meta.events} game${meta.events === 1 ? '' : 's'}` : 'Picks post around noon ET'}</span>
         <div className="seg mini">
-          {(['nba', 'nfl'] as const).map((s) => (
+          {SLATE_SPORTS.map((s) => (
             <Link key={s} href={`/picks?sport=${s}&tier=${tier}`} className={s === sport ? 'on' : ''}>
-              {s.toUpperCase()}
+              {SPORT_LABEL[s]}
             </Link>
           ))}
         </div>
@@ -41,7 +41,10 @@ export default async function PicksPage({ searchParams }: { searchParams: Promis
         ))}
       </nav>
 
-      <p className="muted small">{cfg.blurb}</p>
+      <p className="muted small">
+        {sport === 'mix' ? 'Legs from NBA, NFL and NHL games together. ' : ''}
+        {cfg.blurb}
+      </p>
 
       {tickets.length ? (
         tickets.map((t, i) => <TicketCard key={t.id} t={t} title={`Ticket ${t.ticketNo}`} collapsible defaultOpen={i === 0} />)
@@ -49,7 +52,9 @@ export default async function PicksPage({ searchParams }: { searchParams: Promis
         <div className="empty">
           {meta
             ? `No ${cfg.label} tickets cleared the bar today. The engine only issues tickets where every leg shows an edge.`
-            : `Today's ${sport.toUpperCase()} picks haven't been generated yet. They post around noon ET on game days.`}
+            : sport === 'mix'
+              ? 'Mixed-sport picks post around 12:20 PM ET, after the NBA, NFL and NHL runs.'
+              : `Today's ${SPORT_LABEL[sport]} picks haven't been generated yet. They post around noon ET on game days.`}
         </div>
       )}
 

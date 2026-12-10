@@ -3,7 +3,7 @@ import type { CandidateLeg, Ticket, Tier } from './engine/types';
 
 /** What live tracking needs to find a leg's number in the game's box score. */
 export interface LegTrack {
-  sport: 'nba' | 'nfl';
+  sport: 'nba' | 'nfl' | 'nhl';
   eventId: string;
   subjectType: 'team' | 'game' | 'player';
   /** athlete id for players, team id for team totals and spreads */
@@ -124,7 +124,7 @@ interface RowLike {
     streak: number;
     hit_l10: string;
     h2h: string;
-    sport?: 'nba' | 'nfl';
+    sport?: 'nba' | 'nfl' | 'nhl';
     espn_event_id?: string | null;
     subject_type?: 'team' | 'game' | 'player';
     subject_espn_id?: string | null;

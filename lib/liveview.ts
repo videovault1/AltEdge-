@@ -31,6 +31,7 @@ const SHORT: Record<string, string> = {
   pass_attempts: 'ATT', pass_interceptions: 'INT', rush_yds: 'RUSH YDS', rush_attempts: 'CAR', receptions: 'REC',
   reception_yds: 'REC YDS', rush_reception_yds: 'RUSH+REC', pass_rush_yds: 'PASS+RUSH', pass_longest: 'LONG',
   rush_longest: 'LONG', reception_longest: 'LONG', anytime_td: 'TD', team_points: 'PTS', game_points: 'TOTAL',
+  goals: 'G', shots_on_goal: 'SOG', blocked_shots: 'BLK', saves: 'SV', pp_points: 'PPP',
 };
 
 /** Legs whose game is under way (or just ended) and that the grader hasn't settled yet. */
@@ -49,7 +50,7 @@ export function liveFor(l: LegView, all: Map<string, LiveGame>): LiveLeg | null 
   const game = all.get(`${t.sport}:${t.eventId}`);
   if (!game || game.state === 'pre') return null;
   const final = game.state === 'post';
-  const unit = SHORT[t.statKey] ?? '';
+  const unit = t.sport === 'nhl' && (t.statKey === 'team_points' || t.statKey === 'game_points') ? 'GOALS' : SHORT[t.statKey] ?? '';
 
   let current: number | null = null;
   if (t.subjectType === 'player') {

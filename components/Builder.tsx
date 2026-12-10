@@ -7,7 +7,14 @@ import { STAT_LABELS } from '@/lib/engine/types';
 import { fmtOdds, fmtPct, type LegView, type TicketView } from '@/lib/view';
 import { Leg, LegHead, TicketCard } from './TicketCard';
 
-type Sport = 'nba' | 'nfl';
+type Sport = 'nba' | 'nfl' | 'nhl' | 'mix';
+const SPORT_TABS: [Sport, string][] = [
+  ['nba', 'NBA'],
+  ['nfl', 'NFL'],
+  ['nhl', 'NHL'],
+  ['mix', 'Mix'],
+];
+const DEFAULT_LADDER_STAT: Record<Sport, string> = { nba: 'points', nfl: 'pass_yds', nhl: 'shots_on_goal', mix: 'points' };
 type Tab = 'build' | 'streaks' | 'ladder' | 'slip';
 
 interface StreakRow {
@@ -105,7 +112,7 @@ export function Builder() {
     setStreaks(null);
     setLadder(null);
     setSlip([]);
-    setLadderQuery({ subject: '', stat: sport === 'nba' ? 'points' : 'pass_yds' });
+    setLadderQuery({ subject: '', stat: DEFAULT_LADDER_STAT[sport] });
   }, [sport]);
 
   async function build(legIds?: string[]) {
@@ -184,7 +191,8 @@ export function Builder() {
   const slipDecimal = slip.reduce((d, l) => d * americanToDecimal(l.price), 1);
   const slipProb = slip.reduce((p, l) => p * l.modelProb, 1);
 
-  const choices = LINE_CHOICES[sport];
+  // Mix offers every sport's line types (the same stat name across sports counts once).
+  const choices = sport === 'mix' ? [...new Map(Object.values(LINE_CHOICES).flat().map((c) => [c.statKey, c])).values()] : LINE_CHOICES[sport];
   const tier = TIERS[tierForLegs(legs)];
 
   const filterPanel = (forBoard: boolean) => (
@@ -231,9 +239,9 @@ export function Builder() {
   return (
     <div className="stack">
       <div className="seg">
-        {(['nba', 'nfl'] as const).map((s) => (
+        {SPORT_TABS.map(([s, label]) => (
           <button type="button" key={s} className={s === sport ? 'on' : ''} onClick={() => setSport(s)}>
-            {s.toUpperCase()}
+            {label}
           </button>
         ))}
       </div>
@@ -343,7 +351,7 @@ export function Builder() {
         <>
           <div className="card stack tight">
             <input
-              placeholder={sport === 'nba' ? 'Player or team, e.g. Jalen Brunson' : 'Player or team, e.g. Josh Allen'}
+              placeholder={{ nba: 'Player or team, e.g. Jalen Brunson', nfl: 'Player or team, e.g. Josh Allen', nhl: 'Player or team, e.g. Connor McDavid', mix: 'Player or team' }[sport]}
               value={ladderQuery.subject}
               onChange={(e) => setLadderQuery({ ...ladderQuery, subject: e.target.value })}
             />

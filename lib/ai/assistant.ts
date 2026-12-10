@@ -1,9 +1,9 @@
 // The in-app assistant: explains picks, guides users around the app, and builds tailored
 // tickets from today's analysed lines. Uses web search (StatMuse, ESPN...) for extra matchup facts.
-import type { CandidateLeg, Sport, Ticket } from '../engine/types';
+import { parseSport, SPORT_LABEL, type CandidateLeg, type Ticket } from '../engine/types';
 import { STAT_LABELS } from '../engine/types';
 import { buildCustomTicket, filterPool, ladderFor, streakBoard, TIERS, type CustomRequest } from '../engine/tiers';
-import { getOfficialTickets, getPool, getRecord, saveTailored } from '../db';
+import { getOfficialTickets, getPool, getRecord, getSlateMeta, saveTailored } from '../db';
 import { claude, textOf, type Block, type Message } from './claude';
 import { etDate } from '../time';
 
@@ -20,7 +20,7 @@ export interface AssistantReply {
 const STAT_KEYS = Object.keys(STAT_LABELS);
 
 const filterProps = {
-  sport: { type: 'string', enum: ['nba', 'nfl'] },
+  sport: { type: 'string', enum: ['nba', 'nfl', 'nhl', 'mix'], description: 'mix = all sports together (mixed-sport parlays)' },
   stat_keys: { type: 'array', items: { type: 'string', enum: STAT_KEYS }, description: 'Line types to target. margin = spread/moneyline.' },
   line_types: { type: 'array', items: { type: 'string', enum: ['main', 'alt'] } },
   side: { type: 'string', enum: ['Over', 'Under'] },
@@ -133,11 +133,11 @@ function brief(l: CandidateLeg) {
 }
 
 async function runTool(name: string, input: Input, userId: string, built: (Ticket & { id: string })[]): Promise<unknown> {
-  const sport = (input.sport as Sport) ?? 'nba';
+  const sport = parseSport(input.sport);
   if (name === 'get_record') return getRecord(userId);
   if (name === 'get_official_picks') {
-    const { slateDate } = await getPool(sport);
-    const rows = await getOfficialTickets(sport, slateDate ?? etDate());
+    const meta = await getSlateMeta(sport);
+    const rows = await getOfficialTickets(sport, meta?.slateDate ?? etDate());
     return rows
       .filter((t) => !input.tier || t.tier === input.tier)
       .map((t) => ({
@@ -151,7 +151,7 @@ async function runTool(name: string, input: Input, userId: string, built: (Ticke
       }));
   }
   const { legs: pool, slateDate } = await getPool(sport);
-  if (!pool.length) return { error: `No ${sport.toUpperCase()} lines analysed yet today.` };
+  if (!pool.length) return { error: `No ${SPORT_LABEL[sport]} lines analysed yet today.` };
   const req = toRequest(input);
   if (name === 'search_lines') {
     const sorted = filterPool(pool, req)
@@ -192,11 +192,11 @@ function screenNote(context?: string): string {
 }
 
 function systemPrompt(): string {
-  return `You are the AltEdge assistant inside a sports betting research app (NBA and NFL). Today is ${etDate()} (US Eastern).
+  return `You are the AltEdge assistant inside a sports betting research app (NBA, NFL and NHL). Today is ${etDate()} (US Eastern).
 
 What the app does:
 - Every day it pulls live main and alternate lines (spreads, moneylines, game totals, team totals, player props) from US sportsbooks and scores each line against the last 2 seasons of data: recent form, streaks, head-to-head results, opponent defense, home/road splits, rest and injuries.
-- Official picks: 2 tickets per tier. Super Safe (1-2 legs), Safe (3-5), Risky (6-9), Very Risky (10+). Found on the Picks tab; tap a leg for its reasoning.
+- Official picks: 2 tickets per tier for each sport (NBA, NFL, NHL), each sport's tickets built only from that sport, plus a Mix slate of mixed-sport tickets. Super Safe (1-2 legs), Safe (3-5), Risky (6-9), Very Risky (10+). Found on the Picks tab; tap a leg for its reasoning.
 - Build tab: an Overs only / Unders only switch at the top applies to every Build tool. Users choose the line types (including blocks and steals), main vs alt, streak length, odds range and legs, and get a tailored ticket. Streak board and line ladder live there too.
 - Record tab: every official and tailored ticket is graded automatically after games end. The official record is public; a member's own builds are private to them.
 - Feed: members can post tickets they built in the app (only before the games start) to their profile; results turn green or red automatically. Others can like, comment and follow. Outside picks can't be posted.

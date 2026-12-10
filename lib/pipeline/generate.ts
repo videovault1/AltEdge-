@@ -48,6 +48,7 @@ export function oddsMode(): OddsMode {
 const FREE_MARKETS: Record<Sport, string[]> = {
   nba: ['alternate_team_totals', 'alternate_totals'], // the core study: alt team totals + alt game totals
   nfl: [],
+  nhl: [],
 };
 const FREE_MONTHLY_CREDITS = Number(process.env.ODDS_FREE_CREDITS ?? 500);
 const PAID_RUN_CAP = Number(process.env.ODDS_RUN_CAP ?? 700);
@@ -86,6 +87,8 @@ async function pickPlayers(sport: Sport, team: TeamRef, injuries: Injury[]): Pro
   const roster = (await getRoster(sport, team.espnId).catch(() => [])).filter(
     (p) => !injuries.some((i) => i.player === p.name && OUT.test(i.status)) && (sport === 'nba' || (p.position && NFL_PROP_STATS[p.position])),
   );
+  // Hockey props come from the books' feed; without it the app studies team and game lines only.
+  if (sport === 'nhl') return [];
   const logs = await mapLimit(roster, 8, (p) => getPlayerGames(sport, p.id, season));
   const rows = roster
     .map((p, i) => ({ p, games: (logs[i] ?? []).slice(0, 10) }))
@@ -210,7 +213,7 @@ export async function generateSlate(sport: Sport): Promise<GenerateResult> {
         const values = [...c.history, ...(c.secondaryHistory ?? [])]
           .sort((a, b) => b.date.localeCompare(a.date))
           .map((h) => h.value);
-        modelLines.push(...modelLadder(s.type, s.name, s.stat, values));
+        modelLines.push(...modelLadder(s.type, s.name, s.stat, values, sport));
       }
 
       const legs = buildCandidates({

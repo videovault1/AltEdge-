@@ -3,7 +3,7 @@ import { apiViewer } from '@/lib/auth';
 import { getPool } from '@/lib/db';
 import { filterPool, ladderFor, streakBoard, type CustomRequest, type StreakSort } from '@/lib/engine/tiers';
 import { legFromCandidate } from '@/lib/view';
-import type { Sport } from '@/lib/engine/types';
+import { parseSport } from '@/lib/engine/types';
 
 export const dynamic = 'force-dynamic';
 
@@ -12,7 +12,7 @@ export async function GET(req: Request) {
   const viewer = await apiViewer();
   if (!viewer) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
   const url = new URL(req.url);
-  const sport: Sport = url.searchParams.get('sport') === 'nfl' ? 'nfl' : 'nba';
+  const sport = parseSport(url.searchParams.get('sport'));
   const mode = url.searchParams.get('mode') ?? 'streaks';
   let filters: Partial<CustomRequest> = {};
   try {

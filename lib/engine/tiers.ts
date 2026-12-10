@@ -1,5 +1,5 @@
 // Builds the daily tickets: 2 per risk tier, each tier with its own leg-count range.
-import type { CandidateLeg, Sport, Ticket, Tier } from './types';
+import type { CandidateLeg, SlateSport, Ticket, Tier } from './types';
 import { americanToDecimal, decimalToAmerican } from './math';
 
 export interface TierConfig {
@@ -119,7 +119,7 @@ export function compatible(legs: CandidateLeg[], leg: CandidateLeg, cfg: Pick<Ti
   return true;
 }
 
-export function makeTicket(sport: Sport, tier: Tier, ticketNo: number, legs: CandidateLeg[]): Ticket {
+export function makeTicket(sport: SlateSport, tier: Tier, ticketNo: number, legs: CandidateLeg[]): Ticket {
   const decimalOdds = legs.reduce((d, l) => d * americanToDecimal(l.price), 1);
   const modelProb = legs.reduce((p, l) => p * l.modelProb, 1);
   const impliedProb = 1 / decimalOdds;
@@ -226,7 +226,7 @@ export function exposureKey(l: CandidateLeg): string {
  * Only when a thin slate can't fill a tier that way are repeats allowed (fresh subjects still go first).
  */
 export function buildTierTickets(
-  sport: Sport,
+  sport: SlateSport,
   tier: Tier,
   candidates: CandidateLeg[],
   count = PICKS_PER_TIER,
@@ -267,7 +267,7 @@ export function buildTierTickets(
   return tickets;
 }
 
-export function buildAllTickets(sport: Sport, candidates: CandidateLeg[]): Ticket[] {
+export function buildAllTickets(sport: SlateSport, candidates: CandidateLeg[]): Ticket[] {
   // Safest tiers pick first so they get the strongest legs; longer tickets then spread across other players.
   const exposure = new Map<string, number>();
   return TIER_ORDER.flatMap((t) => buildTierTickets(sport, t, candidates, PICKS_PER_TIER, exposure));
@@ -339,7 +339,7 @@ const SORTERS: Record<SortMode, (l: CandidateLeg) => number> = {
 };
 
 /** Personalized ticket: filter the pool by what the user wants, then pick the best compatible +EV legs. */
-export function buildCustomTicket(sport: Sport, candidates: CandidateLeg[], req: CustomRequest): Ticket | null {
+export function buildCustomTicket(sport: SlateSport, candidates: CandidateLeg[], req: CustomRequest): Ticket | null {
   if (req.legIds?.length) {
     // The user's own slip: keep their legs (even negative-edge ones), drop only started games and conflicts.
     const chosen: CandidateLeg[] = [];

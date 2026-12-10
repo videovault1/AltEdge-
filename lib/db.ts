@@ -1,6 +1,6 @@
 // Reads and writes for slates, tickets and legs (server only, service-role client).
 import { createHash } from 'node:crypto';
-import type { CandidateLeg, Sport, Ticket, Tier } from './engine/types';
+import { SPORTS, type CandidateLeg, type SlateSport, type Sport, type Ticket, type Tier } from './engine/types';
 import { supabaseAdmin } from './supabase/server';
 import { etDate } from './time';
 
@@ -47,7 +47,7 @@ export interface TicketRow {
   origin: string | null;
   user_id: string | null;
   slate_date: string;
-  sport: Sport;
+  sport: SlateSport;
   tier: Tier;
   ticket_no: number;
   legs_count: number;
@@ -133,7 +133,7 @@ export function errText(e: unknown): string {
 }
 
 export async function saveSlate(
-  sport: Sport,
+  sport: SlateSport,
   slateDate: string,
   pool: CandidateLeg[],
   tickets: Ticket[],
@@ -221,12 +221,28 @@ type Pool = { legs: CandidateLeg[]; slateDate: string | null; generatedAt: strin
 const poolCache = new Map<Sport, { at: number; pool: Pool }>();
 
 /** Today's analysed pool for a sport (falls back to the latest slate). Cached for 2 minutes per instance. */
-export async function getPool(sport: Sport): Promise<Pool> {
+export async function getPool(sport: SlateSport, fresh = false): Promise<Pool> {
+  if (sport === 'mix') return getMixPool(fresh);
   const hit = poolCache.get(sport);
-  if (hit && Date.now() - hit.at < 120_000) return hit.pool;
+  if (!fresh && hit && Date.now() - hit.at < 120_000) return hit.pool;
   const pool = await loadPool(sport);
   poolCache.set(sport, { at: Date.now(), pool });
   return pool;
+}
+
+/** Every sport's latest pool, limited to games in the next 30 hours: the raw material for mixed parlays. */
+async function getMixPool(fresh = false): Promise<Pool> {
+  const pools = await Promise.all(SPORTS.map((s) => getPool(s, fresh).catch(() => ({ legs: [], slateDate: null, generatedAt: null }) as Pool)));
+  const now = Date.now();
+  const legs = pools
+    .flatMap((p) => p.legs)
+    .filter((l) => {
+      const t = new Date(l.commenceTime).getTime();
+      return t > now - 6 * 3600e3 && t < now + 30 * 3600e3;
+    });
+  const dates = pools.map((p) => p.slateDate).filter((d): d is string => !!d).sort();
+  const gen = pools.map((p) => p.generatedAt).filter((d): d is string => !!d).sort();
+  return { legs, slateDate: dates[0] ?? null, generatedAt: gen[gen.length - 1] ?? null };
 }
 
 async function loadPool(sport: Sport): Promise<Pool> {
@@ -243,7 +259,7 @@ async function loadPool(sport: Sport): Promise<Pool> {
 }
 
 /** Slate metadata without the (large) leg pool. */
-export async function getSlateMeta(sport: Sport): Promise<{ slateDate: string; generatedAt: string; events: number; notes: string[] } | null> {
+export async function getSlateMeta(sport: SlateSport): Promise<{ slateDate: string; generatedAt: string; events: number; notes: string[] } | null> {
   const { data } = await supabaseAdmin()
     .from('slate_pool')
     .select('slate_date, generated_at, events, notes')
@@ -255,7 +271,7 @@ export async function getSlateMeta(sport: Sport): Promise<{ slateDate: string; g
   return { slateDate: data.slate_date as string, generatedAt: data.generated_at as string, events: Number(data.events ?? 0), notes: (data.notes as string[]) ?? [] };
 }
 
-export async function getOfficialTickets(sport: Sport, slateDate: string): Promise<TicketRow[]> {
+export async function getOfficialTickets(sport: SlateSport, slateDate: string): Promise<TicketRow[]> {
   const sb = supabaseAdmin();
   const { data } = await sb
     .from('tickets')
@@ -304,7 +320,7 @@ export const HISTORY_PAGE = 20;
 /** Public history of graded official tickets, newest first, filterable by tier, sport and result. */
 export async function getOfficialHistory(opts: {
   tier?: Tier;
-  sport?: Sport;
+  sport?: SlateSport;
   result?: ResultFilter;
   page?: number;
 }): Promise<{ rows: TicketRow[]; hasMore: boolean }> {

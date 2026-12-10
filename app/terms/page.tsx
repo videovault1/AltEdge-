@@ -135,7 +135,7 @@ export default function TermsPage() {
         <h2>11. Trademarks</h2>
         <p>
           Team names, league names and player names are used only to identify games and statistics. All trademarks belong to their owners. {APP_NAME} is not
-          affiliated with or endorsed by the NBA, NFL, any team or player, ESPN, StatMuse or any sportsbook.
+          affiliated with or endorsed by the NBA, NFL, NHL, any team or player, ESPN, StatMuse or any sportsbook.
         </p>
       </section>
 

@@ -20,6 +20,7 @@ interface RunState {
   voided?: number;
   errors?: string[];
   quota?: { remaining?: string; used?: string };
+  sports?: string[];
 }
 
 function when(iso?: string | null) {
@@ -50,9 +51,11 @@ export default async function AdminPage() {
   const yearly = members.filter((m) => m.kind === 'subscribed' && m.p.sub_plan === 'yearly').length;
   const stripeKeySet = !!process.env.STRIPE_SECRET_KEY;
   const mode = stripeMode();
-  const [nba, nfl, grade, stripeSetup] = await Promise.all([
+  const [nba, nfl, nhl, mix, grade, stripeSetup] = await Promise.all([
     getState<RunState>('last_generate_nba'),
     getState<RunState>('last_generate_nfl'),
+    getState<RunState>('last_generate_nhl'),
+    getState<RunState>('last_generate_mix'),
     getState<RunState>('last_grade'),
     getState<{ at?: string; mode?: string; prices?: Record<string, string>; webhook?: string; errors?: string[] }>(`stripe_setup_${mode}`),
   ]);
@@ -131,11 +134,13 @@ export default async function AdminPage() {
         [
           ['nba', nba],
           ['nfl', nfl],
+          ['nhl', nhl],
+          ['mix', mix],
         ] as const
       ).map(([sport, s]) => (
         <div className="card stack tight" key={sport}>
           <div className="row between">
-            <strong>{sport.toUpperCase()} picks</strong>
+            <strong>{sport === 'mix' ? 'Mixed-sport picks' : `${sport.toUpperCase()} picks`}</strong>
             <form action={runGenerate}>
               <input type="hidden" name="sport" value={sport} />
               <button className="btn small">Run now</button>
@@ -144,7 +149,10 @@ export default async function AdminPage() {
           <div className="muted small">
             Last run {when(s?.at)}
             {s?.mode && ` · odds: ${s.mode}`}
-            {s?.events !== undefined && ` · ${s.analysed}/${s.events} games · ${s.legs} lines · ${s.tickets} tickets`}
+            {s?.events !== undefined &&
+              (sport === 'mix'
+                ? ` · ${s.events} games across ${(s.sports ?? []).map((x) => x.toUpperCase()).join(' + ') || 'no sports'} · ${s.tickets} tickets`
+                : ` · ${s.analysed}/${s.events} games · ${s.legs} lines · ${s.tickets} tickets`)}
             {s?.creditsUsed !== undefined && ` · ${s.creditsUsed} credits used`}
             {s?.kept && ' · kept existing tickets (games started)'}
             {s?.quota?.remaining && ` · credits left: ${s.quota.remaining}`}
@@ -185,7 +193,7 @@ export default async function AdminPage() {
         {stripeSetup?.errors?.length ? <pre className="errors">{stripeSetup.errors.join('\n')}</pre> : null}
       </div>
       <p className="muted small">
-        Running picks takes 1–3 minutes. Re-running before the first game replaces today&apos;s tickets; after a game starts they stay locked. Moderation:
+        Running picks takes 1–3 minutes. Mixed-sport picks are built from the latest NBA, NFL and NHL runs, so run those first. Re-running before the first game replaces today&apos;s tickets; after a game starts they stay locked. Moderation:
         as admin you can delete any post or comment from the feed.
       </p>
     </div>
