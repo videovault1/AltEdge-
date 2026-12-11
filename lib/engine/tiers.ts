@@ -218,6 +218,8 @@ export function isSameGame(legs: Array<{ matchup: string; commenceTime: string }
 export interface Exposure {
   /** player / team / game total in one game -> tickets using it */
   subjects: Map<string, number>;
+  /** a subject's stat family already on a ticket (points / threes / PRA count as one family) */
+  families: Set<string>;
   /** exact lines already on a ticket */
   lines: Set<string>;
   /** side taken on a subject's stat, so a later ticket never bets the other way */
@@ -225,8 +227,35 @@ export interface Exposure {
 }
 
 export function newExposure(): Exposure {
-  return { subjects: new Map(), lines: new Set(), sides: new Map() };
+  return { subjects: new Map(), families: new Set(), lines: new Set(), sides: new Map() };
 }
+
+/**
+ * Stats that rise and fall together for one player. Rungs of the same stat are 0.55-0.92 correlated and
+ * points vs threes 0.64, while points vs rebounds (0.24) or assists (0.13) barely move together, so a
+ * reused player is far safer on a different family than on an adjusted line of the same stat.
+ */
+const STAT_FAMILY: Record<string, string> = {
+  points: 'scoring',
+  threes: 'scoring',
+  pra: 'scoring',
+  pa: 'scoring',
+  pr: 'scoring',
+  pass_yds: 'passing',
+  pass_tds: 'passing',
+  pass_completions: 'passing',
+  pass_attempts: 'passing',
+  reception_yds: 'receiving',
+  receptions: 'receiving',
+  longest_reception: 'receiving',
+  rush_yds: 'rushing',
+  rush_attempts: 'rushing',
+  rush_reception_yds: 'scrimmage',
+  goals: 'nhl_scoring',
+  pp_points: 'nhl_scoring',
+};
+const familyKey = (l: Pick<CandidateLeg, 'oddsEventId' | 'subjectName' | 'statKey' | 'sport'>) =>
+  `${exposureKey(l)}|${l.sport === 'nhl' && l.statKey === 'points' ? 'nhl_scoring' : (STAT_FAMILY[l.statKey] ?? l.statKey)}`;
 
 /** One player, team or game total in one game: the same subject on any line counts as the same exposure. */
 export function exposureKey(l: Pick<CandidateLeg, 'oddsEventId' | 'subjectName'>): string {
@@ -238,12 +267,23 @@ export function lineKey(l: Pick<CandidateLeg, 'oddsEventId' | 'subjectName' | 's
 }
 const statKeyOf = (l: Pick<CandidateLeg, 'oddsEventId' | 'subjectName' | 'statKey'>) => `${exposureKey(l)}|${l.statKey}`;
 
-export function addExposure(e: Exposure, legs: Pick<CandidateLeg, 'oddsEventId' | 'subjectName' | 'statKey' | 'side' | 'line'>[]) {
+export function addExposure(e: Exposure, legs: Pick<CandidateLeg, 'oddsEventId' | 'subjectName' | 'statKey' | 'side' | 'line' | 'sport'>[]) {
   for (const k of new Set(legs.map(exposureKey))) e.subjects.set(k, (e.subjects.get(k) ?? 0) + 1);
   for (const l of legs) {
+    e.families.add(familyKey(l));
     e.lines.add(lineKey(l));
     if (!e.sides.has(statKeyOf(l))) e.sides.set(statKeyOf(l), l.side);
   }
+}
+
+/**
+ * How much a leg leans on what earlier tickets used: 0 a fresh player; 1 a used player on a different stat
+ * family; 2 an adjusted line of a stat already used; 3 the exact same line. Tickets fill in that order.
+ */
+export function reuseRank(l: CandidateLeg, e: Exposure): number {
+  if (!e.subjects.get(exposureKey(l))) return 0;
+  if (!e.families.has(familyKey(l))) return 1;
+  return e.lines.has(lineKey(l)) ? 3 : 2;
 }
 
 /** A subject may appear on at most this many of the day's tickets, and only when the slate is too thin otherwise. */
@@ -358,8 +398,7 @@ export function buildTierTickets(
     attempts: for (const level of [0, 1, 2] as const) {
       for (const relax of [0, 0.04, 0.08]) {
         const pool = candidates.filter((l) => eligible(l, cfg, relax) && allowed(l, exposure, level));
-        // Fresh subjects before reused ones, then the tier's own order.
-        const reuse = (l: CandidateLeg) => Number((exposure.subjects.get(exposureKey(l)) ?? 0) > 0);
+        const reuse = (l: CandidateLeg) => reuseRank(l, exposure);
         if (!long) {
           const rank = (l: CandidateLeg) => cfg.score(l) + (isNbaTotal(l) ? NBA_TOTAL_BONUS : 0);
           const ranked = pool.sort((a, b) => reuse(a) - reuse(b) || rank(b) - rank(a));

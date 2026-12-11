@@ -34,7 +34,7 @@ export async function generateMix(): Promise<MixResult> {
       for (const t of await getOfficialTickets(sport, day).catch(() => [])) {
         addExposure(
           exposure,
-          (t.legs ?? []).map((l) => ({ oddsEventId: l.odds_event_id, subjectName: l.subject_name, statKey: l.stat_key, side: l.side, line: Number(l.line) })),
+          (t.legs ?? []).map((l) => ({ oddsEventId: l.odds_event_id, subjectName: l.subject_name, statKey: l.stat_key, side: l.side, line: Number(l.line), sport: l.sport })),
         );
       }
     }

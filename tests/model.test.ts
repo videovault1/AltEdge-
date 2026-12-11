@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { calibrate, MODEL_TRUST, noVig } from '../lib/engine/calibrate';
 import { durationMs, nflGameWeather, summarizeGrid, weatherImpact } from '../lib/data/weather';
 import { modelProbability, ratingPoints, SKEW_SHIFT } from '../lib/engine/features';
-import { addExposure, buildAllTickets, lineKey, newExposure, officialPool } from '../lib/engine/tiers';
+import { addExposure, buildAllTickets, lineKey, newExposure, officialPool, reuseRank } from '../lib/engine/tiers';
 import type { CandidateLeg, MatchupRatings } from '../lib/engine/types';
 
 // --- market anchoring: the books' no-vig chance plus a share of the model's disagreement
@@ -110,5 +110,15 @@ for (const t of mix) {
   const subjects = t.legs.map((l) => l.subjectName);
   assert.equal(new Set(subjects).size, subjects.length, 'one line per player on a ticket');
 }
+
+// A reused player goes on a different stat before an adjusted line of the same stat (rungs move together).
+const e = newExposure();
+const pts = leg({ sport: 'nba', subjectName: 'Jalen Brunson', statKey: 'points', line: 24.5 });
+addExposure(e, [pts]);
+assert.equal(reuseRank(leg({ sport: 'nba', subjectName: 'Someone Else' }), e), 0);
+assert.equal(reuseRank(leg({ sport: 'nba', subjectName: 'Jalen Brunson', statKey: 'assists', line: 5.5 }), e), 1);
+assert.equal(reuseRank(leg({ sport: 'nba', subjectName: 'Jalen Brunson', statKey: 'threes', line: 2.5 }), e), 2, 'threes move with points');
+assert.equal(reuseRank(leg({ sport: 'nba', subjectName: 'Jalen Brunson', statKey: 'points', line: 20.5 }), e), 2);
+assert.equal(reuseRank(leg({ sport: 'nba', subjectName: 'Jalen Brunson', statKey: 'points', line: 24.5 }), e), 3);
 
 console.log('Model tests passed.');
