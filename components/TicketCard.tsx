@@ -1,7 +1,7 @@
 'use client';
 import { useState } from 'react';
 import { TIERS, isSameGame } from '@/lib/engine/tiers';
-import { fmtOdds, fmtPct, notStarted, type LegView, type TicketView } from '@/lib/view';
+import { fmtOdds, fmtPct, notStarted, STYLE_LABEL, type LegView, type TicketView } from '@/lib/view';
 import { formatGameTime } from '@/lib/time';
 import { liveFor, useLiveGames, type LiveLeg } from './live';
 
@@ -26,7 +26,7 @@ export function TicketCard({ t, title, collapsible = false, defaultOpen = true }
   const settled = t.status && t.status !== 'pending' ? t.status : null;
   const modelLegs = t.legs.some((l) => l.pricing === 'model');
   const sgp = isSameGame(t.legs);
-  const name = title ?? `${tier.label} · Ticket ${t.ticketNo}`;
+  const name = title ?? `${tier.label} · ${t.style ? STYLE_LABEL[t.style] : `Ticket ${t.ticketNo}`}`;
   // Live progress while games are on: refreshed every 30s, shared across every ticket on screen.
   const liveGames = useLiveGames(t.legs);
   const lives = t.legs.map((l) => liveFor(l, liveGames));

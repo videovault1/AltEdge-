@@ -1,6 +1,7 @@
 // Mixed-sport official parlays: built from every sport's analysed pool after their daily runs.
-import { buildAllTickets } from '../engine/tiers';
-import { getPool, saveSlate, setState } from '../db';
+import { addExposure, buildAllTickets, newExposure } from '../engine/tiers';
+import { SPORTS } from '../engine/types';
+import { getOfficialTickets, getPool, saveSlate, setState } from '../db';
 import { narrateTickets } from './narrate';
 import { etDate } from '../time';
 
@@ -24,7 +25,21 @@ export async function generateMix(): Promise<MixResult> {
   const sports = [...new Set(pool.map((l) => l.sport))];
   if (sports.length < 2) errors.push(`only ${sports[0]?.toUpperCase() ?? 'no'} games are posted right now, so mixed tickets use one sport`);
 
-  const tickets = pool.length ? buildAllTickets('mix', pool) : [];
+  // Lines already on today's NBA / NFL / NHL tickets: Mix uses other players first, a different line if it
+  // must reuse one, and the exact same line only when nothing else is left (shared legs sink tickets together).
+  const exposure = newExposure();
+  const days = [...new Set(pool.map((l) => etDate(new Date(l.commenceTime))))];
+  for (const sport of SPORTS) {
+    for (const day of days) {
+      for (const t of await getOfficialTickets(sport, day).catch(() => [])) {
+        addExposure(
+          exposure,
+          (t.legs ?? []).map((l) => ({ oddsEventId: l.odds_event_id, subjectName: l.subject_name, statKey: l.stat_key, side: l.side, line: Number(l.line) })),
+        );
+      }
+    }
+  }
+  const tickets = pool.length ? buildAllTickets('mix', pool, exposure) : [];
   const summaries = await narrateTickets(tickets).catch((e) => {
     errors.push(`narrate: ${e instanceof Error ? e.message : e}`);
     return new Map<string, string>();

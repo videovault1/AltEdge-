@@ -1,5 +1,5 @@
 // UI view models shared by server pages and client components (no server imports here).
-import type { CandidateLeg, Sport, Ticket, Tier } from './engine/types';
+import type { CandidateLeg, Sport, Ticket, TicketStyle, Tier } from './engine/types';
 
 /** What live tracking needs to find a leg's number in the game's box score. */
 export interface LegTrack {
@@ -39,10 +39,14 @@ export interface LegView {
   actual?: number | null;
 }
 
+/** Risky / Very Risky ticket styles. */
+export const STYLE_LABEL: Record<TicketStyle, string> = { best: 'Best chances', streak: 'Hot streaks' };
+
 export interface TicketView {
   id?: string;
   tier: Tier;
   ticketNo: number;
+  style?: TicketStyle | null;
   americanOdds: number;
   decimalOdds: number;
   modelProb: number;
@@ -91,6 +95,7 @@ export function ticketFromEngine(t: Ticket, id?: string, tracked = false): Ticke
     id,
     tier: t.tier,
     ticketNo: t.ticketNo,
+    style: t.style,
     americanOdds: t.americanOdds,
     decimalOdds: t.decimalOdds,
     modelProb: t.modelProb,
@@ -106,6 +111,7 @@ export function ticketFromEngine(t: Ticket, id?: string, tracked = false): Ticke
 interface RowLike {
   id: string;
   source?: string;
+  style?: TicketStyle | null;
   tracked?: boolean | null;
   tier: Tier;
   ticket_no: number;
@@ -149,6 +155,7 @@ export function ticketFromRow(r: RowLike): TicketView {
     id: r.id,
     tier: r.tier,
     ticketNo: r.ticket_no,
+    style: r.style,
     americanOdds: Number(r.american_odds),
     decimalOdds: Number(r.decimal_odds),
     modelProb: Number(r.model_prob),

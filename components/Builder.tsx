@@ -137,7 +137,7 @@ export function Builder() {
       if (!res.ok) setErr(data.error ?? 'Something went wrong');
       else {
         setTicket(data.ticket);
-        if (data.short) setErr(`Only ${data.ticket.legs.length} legs matched with an edge. Loosen a filter for more.`);
+        if (data.short) setErr(`Only ${data.ticket.legs.length} legs matched. Loosen a filter for more.`);
         if (legIds) setSlip([]);
       }
     } catch {

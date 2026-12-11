@@ -10,6 +10,7 @@ import {
   type SubjectContext,
   type TeamRef,
 } from './types';
+import { calibrate, MODEL_TRUST, noVig } from './calibrate';
 import { countHits, currentStreak, modelProbability, PARAMS, project } from './features';
 import { americanToDecimal, decimalToAmerican, devig, formatAmerican, impliedProb, mean, pct, round } from './math';
 
@@ -186,10 +187,14 @@ export function buildCandidates(input: EventInput): CandidateLeg[] {
       const model = modelProbability(values, line.point, line.side, statKey, proj, sport, streak, oppositeStreak);
       let p = model.modelProb;
       const fullSample = params.minSample * 2;
+      const trust = MODEL_TRUST[sport][subjectType];
       let fairPrice: number | undefined;
       if (line.modelPriced) {
-        // No book price: shrink small samples toward a coin flip, then price it ourselves.
+        // No book price: shrink small samples toward a coin flip, then toward how often the line
+        // actually cleared (no market to lean on), then price it ourselves.
         if (values.length < fullSample) p = 0.5 + (p - 0.5) * (values.length / fullSample);
+        const cleared = countHits(seasonVals.length >= 8 ? seasonVals : values.slice(0, 20), line.point, line.side);
+        p = calibrate(p, (cleared.hits + 1) / (cleared.games + 2), trust);
         fairPrice = decimalToAmerican(1 / p);
         const target = decimalToAmerican(1 / Math.max(0.02, p - MODEL_MARGIN));
         if (target < MIN_PRICE || target > MAX_PRICE) continue;
@@ -200,6 +205,9 @@ export function buildCandidates(input: EventInput): CandidateLeg[] {
 
       // Small samples: pull the model back toward the market.
       if (!line.modelPriced && values.length < fullSample) p = implied + (p - implied) * (values.length / fullSample);
+      // Then anchor to the market: the no-vig price plus only the trusted part of the model's disagreement.
+      const statsModel = model.modelProb;
+      if (!line.modelPriced) p = calibrate(p, fair ?? noVig(implied, lineTypeOf(line)), trust);
 
       const dec = americanToDecimal(best.price);
       const edge = p - implied;
@@ -251,7 +259,7 @@ export function buildCandidates(input: EventInput): CandidateLeg[] {
       reasons.push(
         line.modelPriced
           ? `${projText} (±${round(proj.sd)}) vs ${vsText} → model ${pct(p)} (fair ${formatAmerican(fairPrice!)}). No book price pulled: worth it at ${formatAmerican(best.price)} or better on your book`
-          : `${projText} (±${round(proj.sd)}) vs ${vsText} → model ${pct(p)} vs book ${pct(implied)} at ${formatAmerican(best.price)} (${bookName})`,
+          : `${projText} (±${round(proj.sd)}) vs ${vsText} → stats say ${pct(statsModel)}, market-adjusted ${pct(p)} vs book ${pct(implied)} at ${formatAmerican(best.price)} (${bookName})`,
       );
       reasons.push(
         `${statKey === 'margin' ? 'Has ' + lineWord : 'Cleared ' + lineWord} in ${hitL10.hits}/${hitL10.games} last games` +

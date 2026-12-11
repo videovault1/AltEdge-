@@ -69,6 +69,14 @@ export interface InjuryNote {
 }
 
 /** Everything the engine knows about one subject going into one game. */
+/** Both teams' recency-weighted scoring for and against (shrunk toward the league), for totals. */
+export interface MatchupRatings {
+  /** League points (goals) per team-game this season. */
+  league: number;
+  home: { for: number; against: number; rest?: number };
+  away: { for: number; against: number; rest?: number };
+}
+
 export interface SubjectContext {
   history: GameLogEntry[]; // newest first, last ~2 seasons
   team: TeamRef; // the subject's team (for game totals: the home team)
@@ -82,9 +90,13 @@ export interface SubjectContext {
   restDays?: number;
   /** Additive adjustment to the projection from changed variables (injuries etc). */
   projectionAdj?: number;
+  /** Multiplier on the projection (e.g. passing yards in high wind). */
+  projectionMult?: number;
   adjNotes?: string[];
   /** For game totals: the second team's history of game-total points. */
   secondaryHistory?: GameLogEntry[];
+  /** Team and game totals: both sides' attack and defense, home edge and rest. */
+  ratings?: MatchupRatings;
 }
 
 export interface HitCount {
@@ -138,10 +150,14 @@ export interface CandidateLeg {
   flags: string[]; // variables that changed (injuries, rest, venue)
 }
 
+/** Risky / Very Risky come in two styles: the best chance at the payout, or hot streaks only. */
+export type TicketStyle = 'best' | 'streak';
+
 export interface Ticket {
   sport: SlateSport;
   tier: Tier;
   ticketNo: number;
+  style?: TicketStyle;
   legs: CandidateLeg[];
   decimalOdds: number;
   americanOdds: number;

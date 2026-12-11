@@ -1,5 +1,5 @@
 // Builds the daily tickets: 2 per risk tier, each tier with its own leg-count range.
-import { SIDELESS, type CandidateLeg, type SlateSport, type Ticket, type Tier } from './types';
+import { SIDELESS, type CandidateLeg, type SlateSport, type Sport, type Ticket, type TicketStyle, type Tier } from './types';
 import { americanToDecimal, decimalToAmerican } from './math';
 
 export interface TierConfig {
@@ -27,70 +27,70 @@ export const TIERS: Record<Tier, TierConfig> = {
   super_safe: {
     label: 'Super Safe',
     legsLabel: '1–2 legs',
-    blurb: 'Simple payouts. Only the strongest alt lines.',
+    blurb: 'Simple payouts. Only the most likely lines.',
     minLegs: 1,
     maxLegs: 2,
     targetDecimal: 1.6,
-    minLegProb: 0.8,
-    minEdge: 0.005,
+    minLegProb: 0.78,
+    minEdge: -0.025,
     minPrice: -1500,
     maxPrice: -150,
     longshotMaxPrice: 0,
     maxPerGame: 1,
     maxPerPlayer: 1,
     longshotSlots: 0,
-    score: (l) => l.modelProb + l.edge + 0.02 * l.confidence,
+    score: (l) => l.modelProb + 0.5 * l.edge + 0.01 * l.confidence,
   },
   safe: {
     label: 'Safe',
     legsLabel: '3–5 legs',
-    blurb: 'Steady trend legs stacked for a real payout.',
+    blurb: 'Steady, likely legs stacked for a real payout.',
     minLegs: 3,
     maxLegs: 5,
     targetDecimal: 3.2,
-    minLegProb: 0.7,
-    minEdge: 0.005,
+    minLegProb: 0.66,
+    minEdge: -0.025,
     minPrice: -1200,
-    maxPrice: -120,
+    maxPrice: -110,
     longshotMaxPrice: 0,
     maxPerGame: 2,
     maxPerPlayer: 1,
     longshotSlots: 0,
-    score: (l) => 0.7 * l.modelProb + 1.5 * l.edge + 0.03 * l.confidence,
+    score: (l) => l.modelProb + 0.6 * l.edge + 0.01 * l.confidence,
   },
   risky: {
     label: 'Risky',
     legsLabel: '6–9 legs',
-    blurb: 'Value legs plus a couple of stretched alt lines.',
+    blurb: 'Ticket 1: best chance at a big payout. Ticket 2: hot streaks only.',
     minLegs: 6,
     maxLegs: 9,
     targetDecimal: 12,
-    minLegProb: 0.6,
-    minEdge: 0.015,
-    minPrice: -800,
-    maxPrice: 120,
-    longshotMaxPrice: 300,
+    minLegProb: 0.55,
+    minEdge: -0.03,
+    minPrice: -900,
+    maxPrice: 150,
+    longshotMaxPrice: 0,
     maxPerGame: 2,
     maxPerPlayer: 2,
-    longshotSlots: 1,
-    score: (l) => 2 * l.edge + 0.4 * l.modelProb + 0.1 * Math.min(americanToDecimal(l.price) - 1, 1.2),
+    longshotSlots: 0,
+    score: (l) => l.modelProb + 0.5 * l.edge,
   },
   very_risky: {
     label: 'Very Risky',
     legsLabel: '10+ legs',
-    blurb: 'Unlikely but possible. Big alt-line payouts.',
+    blurb: 'Ticket 1: best chance at a huge payout. Ticket 2: hot streaks only.',
     minLegs: 10,
     maxLegs: 15,
     targetDecimal: 80,
     minLegProb: 0.55,
-    minEdge: 0.015,
-    minPrice: -700,
-    maxPrice: 120,
-    longshotMaxPrice: 400,
+    minEdge: -0.03,
+    minPrice: -900,
+    maxPrice: 150,
+    longshotMaxPrice: 0,
     maxPerGame: 3,
     maxPerPlayer: 2,
-    longshotSlots: 2,
-    score: (l) => 2 * l.edge + 0.3 * l.modelProb + 0.1 * Math.min(americanToDecimal(l.price) - 1, 1.2),
+    longshotSlots: 0,
+    score: (l) => l.modelProb + 0.5 * l.edge,
   },
 };
 
@@ -211,71 +211,198 @@ export function isSameGame(legs: Array<{ matchup: string; commenceTime: string }
   return legs.length > 1 && legs.every((l) => l.matchup === legs[0].matchup && l.commenceTime === legs[0].commenceTime);
 }
 
-/** Builds up to PICKS_PER_TIER tickets for one tier from the day's candidate pool. */
-/** A leg this likely may repeat across the day's tickets (at most MAX_REPEATS times); others appear once. */
-export const REPEAT_OK_PROB = 0.9;
-const MAX_REPEATS = 2;
+/**
+ * What the day's tickets already use, so later tickets don't lean on the same lines.
+ * A shared leg makes several tickets lose together (one 75% leg on 4 tickets: a 25% chance all 4 die at once).
+ */
+export interface Exposure {
+  /** player / team / game total in one game -> tickets using it */
+  subjects: Map<string, number>;
+  /** exact lines already on a ticket */
+  lines: Set<string>;
+  /** side taken on a subject's stat, so a later ticket never bets the other way */
+  sides: Map<string, 'Over' | 'Under'>;
+}
+
+export function newExposure(): Exposure {
+  return { subjects: new Map(), lines: new Set(), sides: new Map() };
+}
 
 /** One player, team or game total in one game: the same subject on any line counts as the same exposure. */
-export function exposureKey(l: CandidateLeg): string {
+export function exposureKey(l: Pick<CandidateLeg, 'oddsEventId' | 'subjectName'>): string {
   return `${l.oddsEventId}|${l.subjectName.toLowerCase()}`;
+}
+/** One exact line: subject, stat, side and number. */
+export function lineKey(l: Pick<CandidateLeg, 'oddsEventId' | 'subjectName' | 'statKey' | 'side' | 'line'>): string {
+  return `${exposureKey(l)}|${l.statKey}|${l.side}|${l.line}`;
+}
+const statKeyOf = (l: Pick<CandidateLeg, 'oddsEventId' | 'subjectName' | 'statKey'>) => `${exposureKey(l)}|${l.statKey}`;
+
+export function addExposure(e: Exposure, legs: Pick<CandidateLeg, 'oddsEventId' | 'subjectName' | 'statKey' | 'side' | 'line'>[]) {
+  for (const k of new Set(legs.map(exposureKey))) e.subjects.set(k, (e.subjects.get(k) ?? 0) + 1);
+  for (const l of legs) {
+    e.lines.add(lineKey(l));
+    if (!e.sides.has(statKeyOf(l))) e.sides.set(statKeyOf(l), l.side);
+  }
+}
+
+/** A subject may appear on at most this many of the day's tickets, and only when the slate is too thin otherwise. */
+const MAX_REPEATS = 2;
+
+/**
+ * How freely a leg may reuse what earlier tickets used:
+ * 0 = fresh subjects only; 1 = a used subject on a different line (same side); 2 = last resort, the same line again.
+ */
+function allowed(l: CandidateLeg, e: Exposure, level: 0 | 1 | 2): boolean {
+  const uses = e.subjects.get(exposureKey(l)) ?? 0;
+  if (uses === 0) return true;
+  if (level === 0 || uses >= MAX_REPEATS) return false;
+  const side = e.sides.get(statKeyOf(l));
+  if (side && side !== l.side) return false;
+  return level === 2 || !e.lines.has(lineKey(l));
+}
+
+/** Sports' official tickets use only these lines; every other prop stays available in Build. */
+export const OFFICIAL_STATS: Partial<Record<Sport, Set<string>>> = {
+  // Hockey picks lean on game data and matchups: goal totals, points and shots.
+  nhl: new Set(['team_points', 'game_points', 'points', 'shots_on_goal']),
+};
+export function officialPool(candidates: CandidateLeg[]): CandidateLeg[] {
+  return candidates.filter((l) => !OFFICIAL_STATS[l.sport] || OFFICIAL_STATS[l.sport]!.has(l.statKey));
+}
+
+/** NBA tickets lean on team and game totals: a small ranking boost and a few reserved slots per ticket. */
+const isNbaTotal = (l: CandidateLeg) => l.sport === 'nba' && (l.statKey === 'team_points' || l.statKey === 'game_points');
+const NBA_TOTAL_BONUS = 0.03;
+const NBA_TOTAL_SLOTS: Record<Tier, number> = { super_safe: 1, safe: 1, risky: 2, very_risky: 3 };
+
+/** Legs with this long a run of hits on the line (and 8+ of the last 10) feed the "Hot streaks" tickets. */
+export const STREAK_MIN = 6;
+const STREAK_PAYOUT_SHARE = 0.5;
+const onStreak = (l: CandidateLeg) => l.streak >= STREAK_MIN && l.hitL10.games >= 8 && l.hitL10.hits / l.hitL10.games >= 0.8;
+
+/**
+ * Chance-efficient order for long tickets: how much hit probability a leg costs per unit of payout it adds
+ * (-ln p / ln decimal). Legs near the top lose the least chance for the payout they bring.
+ */
+function chanceCost(l: CandidateLeg): number {
+  const gain = Math.log(americanToDecimal(l.price));
+  const p = Math.min(0.995, l.modelProb + (isNbaTotal(l) ? NBA_TOTAL_BONUS : 0));
+  return gain > 0 ? -Math.log(Math.max(0.01, p)) / gain : 99;
 }
 
 /**
- * Builds up to PICKS_PER_TIER tickets for one tier.
- * `exposure` counts how many of the day's tickets already use each player/team/game: those are skipped
- * unless the leg is near-certain, so the slate isn't the same few players on slightly different lines.
- * Only when a thin slate can't fill a tier that way are repeats allowed (fresh subjects still go first).
+ * Fills a ticket from `ranked` (best first) until it pays about `target`.
+ * The payout still needed is spread over the legs still to add: a leg priced far too short to get there
+ * in the slots left, or so long it would blow past the target before the ticket has its minimum legs,
+ * is skipped. Once the payout is reached, any legs still needed are the most likely ones left.
+ */
+function fillToTarget(ranked: CandidateLeg[], cfg: TierConfig, target: number, seed: CandidateLeg[] = []): CandidateLeg[] {
+  const legs = [...seed];
+  const need = Math.log(target);
+  const gainOf = (l: CandidateLeg) => Math.log(americanToDecimal(l.price));
+  const safest = [...ranked].sort((a, b) => b.modelProb - a.modelProb);
+  while (legs.length < cfg.maxLegs) {
+    const have = legs.reduce((s, l) => s + gainOf(l), 0);
+    if (legs.length >= cfg.minLegs && have >= need) break;
+    let next: CandidateLeg | undefined;
+    if (have >= need) {
+      next = safest.find((l) => !legs.some((x) => x.id === l.id) && compatible(legs, l, cfg));
+    } else {
+      const perLeg = (need - have) / Math.max(1, cfg.minLegs - legs.length);
+      const tooShort = ((need - have) / (cfg.maxLegs - legs.length)) * 0.45;
+      const tooLong = Math.max(0.4, perLeg * 2.2);
+      next =
+        ranked.find((l) => !legs.some((x) => x.id === l.id) && gainOf(l) >= tooShort && gainOf(l) <= tooLong && compatible(legs, l, cfg)) ??
+        ranked.find((l) => !legs.some((x) => x.id === l.id) && gainOf(l) >= tooShort && compatible(legs, l, cfg));
+    }
+    if (!next) break;
+    legs.push(next);
+  }
+  return legs;
+}
+
+function reserveNbaTotals(ranked: CandidateLeg[], cfg: TierConfig, slots: number): CandidateLeg[] {
+  const seed: CandidateLeg[] = [];
+  for (const l of ranked) {
+    if (seed.length >= slots) break;
+    if (isNbaTotal(l) && compatible(seed, l, cfg)) seed.push(l);
+  }
+  return seed;
+}
+
+/**
+ * Builds the tier's tickets.
+ * Super Safe and Safe: the most likely legs (market-anchored) with a fair price.
+ * Risky and Very Risky: ticket 1 "Best chances" (the legs that give the highest chance of hitting the
+ * tier's payout, any market) and ticket 2 "Hot streaks" (only legs riding long hit streaks).
+ * `exposure` carries what earlier tickets used: fresh players first, then a used player on a different
+ * line, and the same line again only when a thin slate leaves nothing else.
  */
 export function buildTierTickets(
   sport: SlateSport,
   tier: Tier,
   candidates: CandidateLeg[],
   count = PICKS_PER_TIER,
-  exposure: Map<string, number> = new Map(),
+  exposure: Exposure = newExposure(),
 ): Ticket[] {
   const cfg = tierConfigForSlate(tier, candidates);
+  const long = tier === 'risky' || tier === 'very_risky';
   const tickets: Ticket[] = [];
-  const usedHeavily = new Set<string>();
-  const uses = (l: CandidateLeg) => exposure.get(exposureKey(l)) ?? 0;
-  const fresh = (l: CandidateLeg) => uses(l) === 0 || (l.modelProb >= REPEAT_OK_PROB && uses(l) < MAX_REPEATS);
+  const nbaSlots = NBA_TOTAL_SLOTS[tier];
 
   for (let n = 1; n <= count; n++) {
+    const style: TicketStyle | undefined = long ? (n === 2 ? 'streak' : 'best') : undefined;
     let built: CandidateLeg[] = [];
-    // Strict: no repeated subjects. Then relax leg thresholds slightly, and only then allow repeats.
-    attempts: for (const strict of [true, false]) {
+    let builtStyle = style;
+    attempts: for (const level of [0, 1, 2] as const) {
       for (const relax of [0, 0.04, 0.08]) {
-        const ranked = candidates.filter((l) => eligible(l, cfg, relax) && (!strict || fresh(l)));
-        const pool = ranked.sort((a, b) => Number(!fresh(a)) - Number(!fresh(b)) || uses(a) - uses(b) || cfg.score(b) - cfg.score(a));
-        const longshots = candidates
-          .filter((l) => cfg.longshotSlots > 0 && isLongshot(l, cfg) && new Date(l.commenceTime).getTime() > Date.now() && (!strict || fresh(l)))
-          .sort((a, b) => Number(!fresh(a)) - Number(!fresh(b)) || Number(b.hiddenHitRate) - Number(a.hiddenHitRate) || b.ev - a.ev);
-
-        const seed: CandidateLeg[] = [];
-        for (const l of longshots) {
-          if (seed.length >= cfg.longshotSlots) break;
-          if (!usedHeavily.has(l.id) && compatible(seed, l, cfg)) seed.push(l);
+        const pool = candidates.filter((l) => eligible(l, cfg, relax) && allowed(l, exposure, level));
+        // Fresh subjects before reused ones, then the tier's own order.
+        const reuse = (l: CandidateLeg) => Number((exposure.subjects.get(exposureKey(l)) ?? 0) > 0);
+        if (!long) {
+          const rank = (l: CandidateLeg) => cfg.score(l) + (isNbaTotal(l) ? NBA_TOTAL_BONUS : 0);
+          const ranked = pool.sort((a, b) => reuse(a) - reuse(b) || rank(b) - rank(a));
+          built = fill(ranked, reserveNbaTotals(ranked, cfg, nbaSlots), cfg, new Set());
+        } else {
+          for (const s of style === 'streak' ? (['streak', 'best'] as const) : (['best'] as const)) {
+            const source = s === 'streak' ? pool.filter(onStreak) : pool;
+            const ranked =
+              s === 'streak'
+                ? source.sort((a, b) => reuse(a) - reuse(b) || b.streak - a.streak || b.modelProb - a.modelProb)
+                : source.sort((a, b) => reuse(a) - reuse(b) || chanceCost(a) - chanceCost(b));
+            const seed = s === 'best' ? reserveNbaTotals(ranked, cfg, nbaSlots) : [];
+            // The best-chances ticket carries the tier's full payout; streak legs are mostly favorites, so that ticket aims lower.
+            built = fillToTarget(ranked, cfg, s === 'streak' ? cfg.targetDecimal * STREAK_PAYOUT_SHARE : cfg.targetDecimal, seed);
+            builtStyle = s;
+            if (built.length >= cfg.minLegs) break;
+          }
         }
-        built = fill(pool, seed, cfg, usedHeavily);
         if (built.length >= cfg.minLegs) break attempts;
       }
     }
     if (built.length < cfg.minLegs) break;
-    tickets.push(makeTicket(sport, tier, n, built));
-    // The next ticket may not reuse the stronger half of this one, and every subject now counts as used.
-    built.slice(0, Math.ceil(built.length / 2)).forEach((l) => usedHeavily.add(l.id));
-    for (const k of new Set(built.map(exposureKey))) exposure.set(k, (exposure.get(k) ?? 0) + 1);
+    const t = makeTicket(sport, tier, n, built);
+    if (builtStyle) t.style = builtStyle;
+    tickets.push(t);
+    addExposure(exposure, built);
   }
   return tickets;
 }
 
-export function buildAllTickets(sport: SlateSport, candidates: CandidateLeg[]): Ticket[] {
-  // Safest tiers pick first so they get the strongest legs; longer tickets then spread across other players.
-  const exposure = new Map<string, number>();
-  return TIER_ORDER.flatMap((t) => buildTierTickets(sport, t, candidates, PICKS_PER_TIER, exposure));
+/**
+ * The day's official tickets for one slate. Safest tiers pick first so they get the strongest legs.
+ * `exposure` can carry lines already used elsewhere today (Mix passes the sport tickets' legs).
+ */
+export function buildAllTickets(sport: SlateSport, candidates: CandidateLeg[], exposure: Exposure = newExposure()): Ticket[] {
+  const pool = officialPool(candidates);
+  return TIER_ORDER.flatMap((t) => buildTierTickets(sport, t, pool, PICKS_PER_TIER, exposure));
 }
 
 export type SortMode = 'probability' | 'edge' | 'payout' | 'streak';
+
+/** Build and the streak board take legs priced about fairly or better (model within the book's hold). */
+export const MIN_BUILD_EDGE = -0.02;
 
 export interface CustomRequest {
   legs: number;
@@ -353,8 +480,9 @@ export function buildCustomTicket(sport: SlateSport, candidates: CandidateLeg[],
     return chosen.length ? makeTicket(sport, tierForLegs(chosen.length), 0, chosen) : null;
   }
   const sort = SORTERS[req.sort ?? 'probability'];
+  // Probabilities are market-anchored, so a fairly priced leg sits a touch below zero edge (the book's hold).
   const pool = filterPool(candidates, { minLegProb: 0.5, ...req })
-    .filter((l) => l.edge > 0)
+    .filter((l) => l.edge > MIN_BUILD_EDGE)
     .sort((a, b) => sort(b) - sort(a));
   const cfg = { maxPerGame: req.maxPerGame ?? 3, maxPerPlayer: 2 };
   const legs: CandidateLeg[] = [];
@@ -403,7 +531,7 @@ export function streakBoard(candidates: CandidateLeg[], req: Partial<CustomReque
   }
   const items: StreakItem[] = [];
   for (const [key, ladder] of ladders) {
-    const alive = ladder.filter((l) => l.streak >= minStreak && l.edge > 0 && l.price >= -600);
+    const alive = ladder.filter((l) => l.streak >= minStreak && l.edge > MIN_BUILD_EDGE && l.price >= -600);
     if (!alive.length) continue;
     const best = [...alive].sort((a, b) => americanToDecimal(b.price) - americanToDecimal(a.price))[0];
     const safest = [...alive].sort((a, b) => b.modelProb - a.modelProb || b.streak - a.streak)[0];

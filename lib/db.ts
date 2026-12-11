@@ -1,6 +1,6 @@
 // Reads and writes for slates, tickets and legs (server only, service-role client).
 import { createHash } from 'node:crypto';
-import { SPORTS, type CandidateLeg, type SlateSport, type Sport, type Ticket, type Tier } from './engine/types';
+import { SPORTS, type CandidateLeg, type SlateSport, type Sport, type Ticket, type TicketStyle, type Tier } from './engine/types';
 import { supabaseAdmin } from './supabase/server';
 import { etDate } from './time';
 
@@ -50,6 +50,7 @@ export interface TicketRow {
   sport: SlateSport;
   tier: Tier;
   ticket_no: number;
+  style?: TicketStyle | null;
   legs_count: number;
   american_odds: number;
   decimal_odds: number;
@@ -107,6 +108,7 @@ function ticketFields(t: Ticket) {
     sport: t.sport,
     tier: t.tier,
     ticket_no: t.ticketNo,
+    style: t.style ?? null,
     legs_count: t.legs.length,
     american_odds: t.americanOdds,
     decimal_odds: t.decimalOdds,
@@ -364,10 +366,12 @@ export async function getOfficialHistory(opts: {
   sport?: SlateSport;
   result?: ResultFilter;
   page?: number;
+  week?: { from: string; to: string };
 }): Promise<{ rows: TicketRow[]; hasMore: boolean }> {
   const sb = supabaseAdmin();
   const page = Math.max(0, opts.page ?? 0);
   let q = sb.from('tickets').select('*, legs(*)').eq('source', 'official');
+  if (opts.week) q = q.gte('slate_date', opts.week.from).lte('slate_date', opts.week.to);
   q = opts.result ? q.eq('status', opts.result) : q.neq('status', 'pending');
   if (opts.tier) q = q.eq('tier', opts.tier);
   if (opts.sport) q = q.eq('sport', opts.sport);
@@ -393,6 +397,11 @@ export interface RecordLine {
   pending: number;
   units: number; // 1 unit staked per ticket
   roi: number;
+  /** Graded legs on these tickets (each leg won or lost on its own). */
+  legsWon?: number;
+  legsLost?: number;
+  /** Average payout of the graded tickets (decimal odds), for "1 win in N breaks even". */
+  avgDecimal?: number;
 }
 
 export function tally(key: string, rows: { status: string; settled_decimal: number | null; decimal_odds: number }[]): RecordLine {
@@ -412,29 +421,44 @@ export function tally(key: string, rows: { status: string; settled_decimal: numb
   return r;
 }
 
-/** Pick tracking: tickets by tier and source, plus leg hit rate by line type. */
-export async function getRecord(userId?: string) {
+/**
+ * Pick tracking for one week (Mon–Sun ET slates): tickets by tier, how many of their legs hit,
+ * and the member's own tracked builds. Records are shown week by week; nothing is deleted.
+ */
+export async function getRecord(userId: string | undefined, week: { from: string; to: string }) {
   const sb = supabaseAdmin();
   const { data: tickets } = await sb
     .from('tickets')
     .select('id, source, user_id, tier, status, settled_decimal, decimal_odds, origin, tracked')
+    .gte('slate_date', week.from)
+    .lte('slate_date', week.to)
     .limit(10000);
   const all = (tickets ?? []) as { id: string; source: string; user_id: string | null; tier: string; status: string; settled_decimal: number | null; decimal_odds: number; origin: string | null; tracked: boolean | null }[];
   const official = all.filter((t) => t.source === 'official');
-  // A member's record counts only the builds they chose to track.
-  const tailored = all.filter((t) => t.source === 'tailored' && t.tracked !== false);
-  const byTier = (['super_safe', 'safe', 'risky', 'very_risky'] as const).map((tier) =>
-    tally(tier, official.filter((t) => t.tier === tier)),
-  );
+  // A member's record counts only the builds they chose to track. Other members' builds are never read.
+  const mine = userId ? all.filter((t) => t.source === 'tailored' && t.tracked !== false && t.user_id === userId) : [];
 
-  const { data: legs } = await sb
-    .from('legs')
-    .select('stat_key, line_type, result, ticket_id')
-    .in('result', ['won', 'lost'])
-    .limit(20000);
+  // Every graded leg on these tickets.
+  const ids = [...official, ...mine].map((t) => t.id);
+  const legs: { stat_key: string; line_type: string; result: string; ticket_id: string }[] = [];
+  for (let i = 0; i < ids.length; i += 300) {
+    const { data } = await sb.from('legs').select('stat_key, line_type, result, ticket_id').in('ticket_id', ids.slice(i, i + 300)).in('result', ['won', 'lost']);
+    legs.push(...((data ?? []) as typeof legs));
+  }
+  const legsOf = (rows: { id: string }[]) => {
+    const set = new Set(rows.map((t) => t.id));
+    const mineLegs = legs.filter((l) => set.has(l.ticket_id));
+    return { legsWon: mineLegs.filter((l) => l.result === 'won').length, legsLost: mineLegs.filter((l) => l.result === 'lost').length };
+  };
+  const line = (key: string, rows: typeof all): RecordLine => {
+    const graded = rows.filter((t) => t.status === 'won' || t.status === 'lost');
+    const avgDecimal = graded.length ? graded.reduce((s, t) => s + Number(t.decimal_odds), 0) / graded.length : undefined;
+    return { ...tally(key, rows), ...legsOf(rows), avgDecimal };
+  };
+
   const officialIds = new Set(official.map((t) => t.id));
   const byStat = new Map<string, { won: number; lost: number }>();
-  for (const l of (legs ?? []) as { stat_key: string; line_type: string; result: string; ticket_id: string }[]) {
+  for (const l of legs) {
     if (!officialIds.has(l.ticket_id)) continue;
     const k = `${l.stat_key}|${l.line_type}`;
     const v = byStat.get(k) ?? { won: 0, lost: 0 };
@@ -442,12 +466,13 @@ export async function getRecord(userId?: string) {
     else v.lost++;
     byStat.set(k, v);
   }
+  const officialLegs = legsOf(official);
 
   return {
-    byTier,
-    officialTotal: tally('official', official),
-    // Custom picks are private: only the owner's own record is ever returned.
-    tailoredMine: userId ? tally('mine', tailored.filter((t) => t.user_id === userId)) : undefined,
+    week,
+    byTier: (['super_safe', 'safe', 'risky', 'very_risky'] as const).map((tier) => line(tier, official.filter((t) => t.tier === tier))),
+    officialLegs,
+    tailoredMine: userId ? line('mine', mine) : undefined,
     legStats: [...byStat.entries()]
       .map(([k, v]) => ({ statKey: k.split('|')[0], lineType: k.split('|')[1], ...v }))
       .sort((a, b) => b.won + b.lost - (a.won + a.lost)),

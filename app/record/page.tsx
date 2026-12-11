@@ -2,42 +2,50 @@ import { requireAccess } from '@/lib/auth';
 import { getRecentOfficial, getRecord, getUserTickets } from '@/lib/db';
 import { TIERS } from '@/lib/engine/tiers';
 import { STAT_LABELS, type Tier } from '@/lib/engine/types';
-import { notStarted, ticketFromRow } from '@/lib/view';
+import { notStarted, STYLE_LABEL, ticketFromRow } from '@/lib/view';
 import { RecordLineCard as Line } from '@/components/RecordLine';
 import Link from 'next/link';
 import { TicketCard } from '@/components/TicketCard';
 import { signOut } from '../actions';
+import { etWeek } from '@/lib/time';
 
 export const dynamic = 'force-dynamic';
 
 export default async function RecordPage() {
   const v = await requireAccess();
-  const [rec, recent, mine] = await Promise.all([getRecord(v.userId), getRecentOfficial(12), getUserTickets(v.userId, 15)]);
+  const week = etWeek(0);
+  const [rec, recent, mine] = await Promise.all([getRecord(v.userId, week), getRecentOfficial(12), getUserTickets(v.userId, 15)]);
+  const legs = rec.officialLegs.legsWon + rec.officialLegs.legsLost;
 
   return (
     <div className="stack">
       <div className="section-head">
-        <h2>Official picks</h2>
+        <h2>Official picks this week</h2>
         <p className="muted">
-          Public: everyone sees this record (<Link href="/results">results page</Link>). Graded automatically after games end. 1 unit per ticket.
+          {week.label}. Starts fresh every Monday; past weeks are on the <Link href="/results">results page</Link>. Graded automatically after games end. 1
+          unit per ticket.
         </p>
       </div>
+      {legs > 0 && (
+        <p className="rec-summary">
+          Legs hit this week: <strong>{rec.officialLegs.legsWon}</strong> of {legs} ({Math.round((rec.officialLegs.legsWon / legs) * 100)}%)
+        </p>
+      )}
       <div className="rec-grid">
         {rec.byTier.map((r) => (
           <Line key={r.key} r={r} label={TIERS[r.key as Tier].label} href={`/results?tier=${r.key}#history`} />
         ))}
       </div>
-      <Line r={rec.officialTotal} label="All official" href="/results#history" />
 
       <div className="section-head">
-        <h2>Your plays</h2>
-        <p className="muted">Everything you built or the AI built for you. Private: only you see these unless you post one.</p>
+        <h2>Your plays this week</h2>
+        <p className="muted">Builds you tapped Track on (or posted). Private: only you see these unless you post one.</p>
       </div>
       {rec.tailoredMine && <Line r={rec.tailoredMine} label="Your record" />}
 
       {rec.legStats.length > 0 && (
         <details className="card" open>
-          <summary>Leg hit rate by line type (official)</summary>
+          <summary>This week&apos;s official legs by line type</summary>
           <table className="tbl">
             <thead>
               <tr>
@@ -78,7 +86,7 @@ export default async function RecordPage() {
         <>
           <h3>Recent official results</h3>
           {recent.map((t) => (
-            <TicketCard key={t.id} t={ticketFromRow(t)} title={`${TIERS[t.tier].label} #${t.ticket_no} · ${t.sport.toUpperCase()} · ${t.slate_date}`} collapsible defaultOpen={false} />
+            <TicketCard key={t.id} t={ticketFromRow(t)} title={`${TIERS[t.tier].label} ${t.style ? `· ${STYLE_LABEL[t.style]}` : `#${t.ticket_no}`} · ${t.sport.toUpperCase()} · ${t.slate_date}`} collapsible defaultOpen={false} />
           ))}
         </>
       )}

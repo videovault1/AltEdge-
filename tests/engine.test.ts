@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { americanToDecimal, decimalToAmerican, devig, impliedProb, normalCdf, probOverPoisson } from '../lib/engine/math';
 import { countHits, currentStreak } from '../lib/engine/features';
 import { buildCandidates, subjectKey, estimateMainLine } from '../lib/engine/candidates';
-import { buildAllTickets, buildCustomTicket, compatible, exposureKey, isSameGame, ladderFor, REPEAT_OK_PROB, streakBoard, tierConfigForSlate, TIERS, TIER_ORDER } from '../lib/engine/tiers';
+import { buildAllTickets, buildCustomTicket, compatible, exposureKey, isSameGame, ladderFor, lineKey, streakBoard, tierConfigForSlate, TIERS, TIER_ORDER } from '../lib/engine/tiers';
 import type { CandidateLeg, GameLogEntry, MarketLine, SubjectContext, TeamRef } from '../lib/engine/types';
 
 // ---------- math ----------
@@ -156,18 +156,27 @@ for (const l of allLegs) {
 
 const tickets = buildAllTickets('nba', allLegs);
 
-// Spread across the day: a player/team/game appears on one ticket unless the leg is near-certain (then at most 2).
-const seen = new Map<string, { tickets: number; minProb: number }>();
+// Spread across the day: on a full slate no player/team/game total is on two tickets, and no line repeats.
+const seen = new Map<string, number>();
+const lines = new Map<string, number>();
 for (const t of tickets) {
-  for (const k of new Set(t.legs.map(exposureKey))) {
-    const probs = t.legs.filter((l) => exposureKey(l) === k).map((l) => l.modelProb);
-    const prev = seen.get(k) ?? { tickets: 0, minProb: 1 };
-    seen.set(k, { tickets: prev.tickets + 1, minProb: Math.min(prev.minProb, ...probs) });
-  }
+  for (const k of new Set(t.legs.map(exposureKey))) seen.set(k, (seen.get(k) ?? 0) + 1);
+  for (const l of t.legs) lines.set(lineKey(l), (lines.get(lineKey(l)) ?? 0) + 1);
 }
-const repeats = [...seen].filter(([, v]) => v.tickets > 1);
-assert.ok(repeats.every(([, v]) => v.tickets <= 2 && v.minProb >= REPEAT_OK_PROB), `repeated subjects: ${repeats.map(([k, v]) => `${k} x${v.tickets} (${v.minProb.toFixed(2)})`).join(', ')}`);
-console.log(`subjects used: ${seen.size}, repeated (all ≥${REPEAT_OK_PROB * 100}% model): ${repeats.length}`);
+const repeats = [...seen].filter(([, v]) => v > 1);
+assert.equal(repeats.length, 0, `repeated subjects: ${repeats.map(([k, v]) => `${k} x${v}`).join(', ')}`);
+assert.ok([...lines.values()].every((v) => v === 1), 'no line on two tickets');
+console.log(`subjects used: ${seen.size}, repeated: ${repeats.length}`);
+// Risky / Very Risky: ticket 1 = best chances (full payout), ticket 2 = hot streaks (or best chances when streaks run out).
+for (const tier of ['risky', 'very_risky'] as const) {
+  const ts = tickets.filter((t) => t.tier === tier);
+  assert.equal(ts[0]?.style, 'best', `${tier} #1 is best chances`);
+  if (ts[1]) {
+    assert.ok(ts[1].style === 'streak' || ts[1].style === 'best', `${tier} #2 style`);
+    if (ts[1].style === 'streak') assert.ok(ts[1].legs.every((l) => l.streak >= 6), `${tier} streak legs`);
+  }
+  console.log(`${tier}: ${ts.map((t) => `${t.style} ${t.legs.length}L ${t.americanOdds > 0 ? '+' : ''}${t.americanOdds} (${(t.modelProb * 100).toFixed(1)}%)`).join(' | ')}`);
+}
 console.log(`candidates: ${allLegs.length}, +edge: ${allLegs.filter((l) => l.edge > 0).length}, hidden-hit-rate: ${allLegs.filter((l) => l.hiddenHitRate).length}`);
 for (const tier of TIER_ORDER) {
   const ts = tickets.filter((t) => t.tier === tier);

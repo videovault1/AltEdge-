@@ -1,5 +1,5 @@
 // Trend features: hit rates, streaks, head-to-head, projections and model probability.
-import { COUNT_STATS, type GameLogEntry, type HitCount, type Side, type Sport, type SubjectContext, type SubjectType } from './types';
+import { COUNT_STATS, type GameLogEntry, type HitCount, type MatchupRatings, type Side, type Sport, type SubjectContext, type SubjectType } from './types';
 import { clamp, mean, probOverNormal, probOverPoisson, recencyWeights, stdev, weightedMean } from './math';
 
 export interface SportParams {
@@ -51,6 +51,35 @@ export interface Projection {
 
 /** Home-court / home-field advantage in points, used for spreads and moneylines. */
 const HOME_EDGE: Record<Sport, number> = { nba: 2.2, nfl: 1.6, nhl: 0.25, mma: 0 };
+
+/**
+ * Team totals from the matchup: the team's attack times the opponent's defense, both relative to the
+ * league (the standard multiplicative model), with a home factor and back-to-back effects.
+ * NHL: home teams outscore road teams by ~0.26-0.29 goals (x1.04 / x0.96); teams on zero rest go
+ * -0.27 in goal differential (worse on the road), mostly through backup goalies.
+ */
+export const RATING = {
+  /** Weight of the matchup projection vs the team's own scoring history. */
+  weight: { nba: 0.5, nfl: 0.5, nhl: 0.6, mma: 0 } as Record<Sport, number>,
+  /** Multiplier on the home team's expected points (road gets 2 - this). */
+  home: { nba: 1.01, nfl: 1.035, nhl: 1.04, mma: 1 } as Record<Sport, number>,
+  /** Second night of a back-to-back: own scoring, and what the rested opponent scores. */
+  // NBA: second night is about -1.5 net rating, mostly worse defense (opponents score ~2.4 more per 100).
+  b2bOwn: { nba: 0.995, nfl: 1, nhl: 0.97, mma: 1 } as Record<Sport, number>,
+  b2bOpp: { nba: 1.01, nfl: 1, nhl: 1.05, mma: 1 } as Record<Sport, number>,
+};
+
+/** Expected points for one side of a matchup. */
+export function ratingPoints(r: MatchupRatings, sport: Sport, side: 'home' | 'away'): number {
+  const t = r[side];
+  const o = r[side === 'home' ? 'away' : 'home'];
+  if (!(r.league > 0)) return t.for;
+  let exp = r.league * (t.for / r.league) * (o.against / r.league);
+  exp *= side === 'home' ? RATING.home[sport] : 2 - RATING.home[sport];
+  if (t.rest === 0) exp *= RATING.b2bOwn[sport];
+  if (o.rest === 0) exp *= RATING.b2bOpp[sport];
+  return exp;
+}
 
 function projectSeries(
   history: GameLogEntry[],
@@ -105,9 +134,16 @@ function projectSeries(
 
   let restAdj = 0;
   if (sport === 'nba' && ctx.restDays === 0 && !isMargin) {
-    restAdj = -base * (subjectType === 'player' ? 0.03 : 0.015);
+    restAdj = -base * (subjectType === 'player' ? 0.02 : 0.005);
     base += restAdj;
     notes.push('Second night of a back-to-back');
+  }
+  if (sport === 'nhl' && ctx.restDays === 0 && !isMargin) notes.push('Second night of a back-to-back');
+
+  // Team totals: blend in the matchup (attack vs the opponent's defense, home edge, rest).
+  if (subjectType === 'team' && statKey === 'team_points' && ctx.ratings && RATING.weight[sport] > 0) {
+    const w = RATING.weight[sport];
+    base = (1 - w) * base + w * ratingPoints(ctx.ratings, sport, isHome ? 'home' : 'away');
   }
 
   const sdRaw = stdev(vals.slice(0, p.sdWindow));
@@ -129,8 +165,12 @@ export function project(ctx: SubjectContext, sport: Sport, subjectType: SubjectT
     const a = projectSeries(ctx.history, ctx, sport, 'game', ctx.opponent.espnId, true);
     const b = projectSeries(ctx.secondaryHistory, ctx, sport, 'game', ctx.team.espnId, false);
     const combined = [...ctx.history, ...ctx.secondaryHistory].map((h) => h.value);
+    // Both teams' game-total histories, blended with the matchup (each side's attack vs the other's defense).
+    const hist = (a.mean + b.mean) / 2;
+    const w = ctx.ratings ? RATING.weight[sport] : 0;
+    const fromRatings = ctx.ratings ? ratingPoints(ctx.ratings, sport, 'home') + ratingPoints(ctx.ratings, sport, 'away') : hist;
     proj = {
-      mean: (a.mean + b.mean) / 2,
+      mean: (1 - w) * hist + w * fromRatings,
       sd: Math.max(stdev(combined), (a.mean + b.mean) * 0.03),
       recentAvg: (a.recentAvg + b.recentAvg) / 2,
       seasonAvg: (a.seasonAvg + b.seasonAvg) / 2,
@@ -146,10 +186,26 @@ export function project(ctx: SubjectContext, sport: Sport, subjectType: SubjectT
   if (ctx.projectionAdj) {
     proj.mean += ctx.projectionAdj;
   }
+  if (ctx.projectionMult && ctx.projectionMult !== 1) {
+    proj.mean *= ctx.projectionMult;
+  }
   if (ctx.adjNotes?.length) proj.notes.push(...ctx.adjNotes);
   if (statKey !== 'margin') proj.mean = Math.max(0, proj.mean);
   return proj;
 }
+
+/**
+ * How far the median sits below the average for right-skewed stats (research: NFL yardage medians run
+ * ~3-4 yards under the average; NBA rebounds and assists ~0.2 under).
+ */
+export const SKEW_SHIFT: Record<string, (mean: number) => number> = {
+  reception_yds: (m) => Math.min(4, 0.07 * m),
+  rush_yds: (m) => Math.min(4, 0.07 * m),
+  rush_reception_yds: (m) => Math.min(4, 0.06 * m),
+  pass_yds: () => 4,
+  rebounds: () => 0.2,
+  assists: () => 0.2,
+};
 
 export interface ModelResult {
   modelProb: number;
@@ -174,7 +230,10 @@ export function modelProbability(
 ): ModelResult {
   // Goals, shots and other small counts follow a Poisson shape; hockey team and game goals too.
   const useCount = (COUNT_STATS.has(statKey) || (sport === 'nhl' && statKey !== 'margin')) && proj.mean < 10;
-  const over = useCount ? probOverPoisson(line, proj.mean) : probOverNormal(line, proj.mean, proj.sd);
+  // Right-skewed stats: the median sits below the average (books set lines near the median), so a
+  // symmetric curve centred on the average leans too far to the over.
+  const center = proj.mean - (useCount ? 0 : (SKEW_SHIFT[statKey]?.(proj.mean) ?? 0));
+  const over = useCount ? probOverPoisson(line, proj.mean) : probOverNormal(line, center, proj.sd);
   const distProb = side === 'Over' ? over : 1 - over;
 
   const ws = recencyWeights(values.length, PARAMS[sport].halfLife);
@@ -187,7 +246,9 @@ export function modelProbability(
   const empiricalProb = (hitsW * wN + k * distProb) / (wN + k);
 
   let p = 0.55 * distProb + 0.45 * empiricalProb;
-  if (streak >= 3) p += Math.min(0.03, 0.006 * (streak - 2));
-  if (oppositeStreak >= 3) p -= Math.min(0.03, 0.006 * (oppositeStreak - 2));
+  // Streaks carry almost no information beyond the projection and the market (hot-hand and betting-market
+  // studies put any real effect at 0-2 points; the hit rate above already counts those games): a capped 1-point nudge.
+  if (streak >= 3) p += Math.min(0.01, 0.002 * (streak - 2));
+  if (oppositeStreak >= 3) p -= Math.min(0.01, 0.002 * (oppositeStreak - 2));
   return { modelProb: clamp(p, 0.01, 0.985), distProb, empiricalProb, sample: values.length };
 }

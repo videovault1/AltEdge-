@@ -62,7 +62,11 @@ interface EspnEvent {
   id: string;
   date: string;
   season?: { year: number };
-  competitions: { competitors: Competitor[]; status?: { type: { completed: boolean; state?: string } } }[];
+  competitions: {
+    competitors: Competitor[];
+    status?: { type: { completed: boolean; state?: string } };
+    venue?: { fullName?: string; indoor?: boolean };
+  }[];
   status?: { type: { completed: boolean; state?: string } };
 }
 
@@ -357,6 +361,8 @@ export interface ScoreboardGame {
   state: string;
   home: { id: string; name: string; score: number };
   away: { id: string; name: string; score: number };
+  /** Where it's played (neutral sites differ from the home team's stadium). */
+  venue?: { name?: string; indoor?: boolean };
 }
 
 /** Scoreboard for one date (YYYYMMDD, US Eastern day). */
@@ -379,6 +385,7 @@ export async function getScoreboard(sport: Sport, yyyymmdd: string): Promise<Sco
       state: status?.type?.state ?? '',
       home: { id: h.team.id, name: h.team.displayName, score: scoreOf(h.score) },
       away: { id: a.team.id, name: a.team.displayName, score: scoreOf(a.score) },
+      venue: comp.venue ? { name: comp.venue.fullName, indoor: comp.venue.indoor } : undefined,
     });
   }
   return out;

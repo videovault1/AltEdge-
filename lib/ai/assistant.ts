@@ -5,7 +5,7 @@ import { STAT_LABELS } from '../engine/types';
 import { buildCustomTicket, filterPool, ladderFor, streakBoard, TIERS, type CustomRequest } from '../engine/tiers';
 import { getOfficialTickets, getPool, getRecord, getSlateMeta, saveTailored } from '../db';
 import { claude, textOf, type Block, type Message } from './claude';
-import { etDate } from '../time';
+import { etDate, etWeek } from '../time';
 
 export interface ChatMessage {
   role: 'user' | 'assistant';
@@ -83,8 +83,9 @@ const TOOLS = [
   },
   {
     name: 'get_record',
-    description: "Tracked results: official picks by tier (public), this user's own tailored record, and hit rate by line type.",
-    input_schema: { type: 'object', properties: {} },
+    description:
+      "One week's tracked results (Mon–Sun ET; the app shows records week by week): official picks by tier with legs hit, this user's own tracked builds, and leg hit rate by line type.",
+    input_schema: { type: 'object', properties: { weeks_ago: { type: 'number', description: '0 = this week (default), 1 = last week' } } },
   },
   {
     type: 'web_search_20250305',
@@ -139,7 +140,7 @@ function brief(l: CandidateLeg) {
 
 async function runTool(name: string, input: Input, userId: string, built: (Ticket & { id: string; tracked: boolean })[]): Promise<unknown> {
   const sport = parseSport(input.sport);
-  if (name === 'get_record') return getRecord(userId);
+  if (name === 'get_record') return getRecord(userId, etWeek(Math.max(0, Math.floor(Number(input.weeks_ago) || 0))));
   if (name === 'get_official_picks') {
     const meta = await getSlateMeta(sport);
     const rows = await getOfficialTickets(sport, meta?.slateDate ?? etDate());
@@ -182,7 +183,7 @@ async function runTool(name: string, input: Input, userId: string, built: (Ticke
   }
   if (name === 'build_ticket') {
     const t = buildCustomTicket(sport, pool, req);
-    if (!t) return { error: 'No legs match those filters with a positive edge today. Loosen a filter (streak, odds range, line types).' };
+    if (!t) return { error: 'No legs match those filters today. Loosen a filter (streak, odds range, line types).' };
     const { id, tracked } = await saveTailored(userId, t, 'assistant', req);
     built.push({ ...t, id, tracked });
     return { tracked, id, odds: t.americanOdds, modelHit: Math.round(t.modelProb * 1000) / 10, legs: t.legs.map(brief) };
@@ -200,8 +201,9 @@ function systemPrompt(): string {
   return `You are the AltEdge assistant inside a sports betting research app (NBA, NFL, NHL, plus UFC/MMA in Build). Today is ${etDate()} (US Eastern).
 
 What the app does:
-- Every day it pulls live main and alternate lines (spreads, moneylines, game totals, team totals, player props) from US sportsbooks and scores each line against the last 2 seasons of data: recent form, streaks, head-to-head results, opponent defense, home/road splits, rest and injuries.
-- Official picks: 2 tickets per tier for each sport (NBA, NFL, NHL), each sport's tickets built only from that sport, plus a Mix slate of mixed-sport tickets. Super Safe (1-2 legs), Safe (3-5), Risky (6-9), Very Risky (10+). Found on the Picks tab; tap a leg for its reasoning.
+- Every day it pulls live main and alternate lines (spreads, moneylines, game totals, team totals, player props) from US sportsbooks and scores each line against the last 2 seasons of data: recent form, head-to-head results, both teams' attack and defense (matchup ratings), home/road, rest and back-to-backs, injuries and usage, the book's team total, blowout risk, and for outdoor NFL games the stadium's wind, rain and snow forecast (National Weather Service).
+- Model % is market-anchored: it starts from the book's no-vig chance and keeps only part of the stats model's disagreement, because graded results showed the raw stats model was overconfident while book prices were close to what happened. NBA player props keep the most of the model's view; NFL and NHL the least.
+- Official picks: 2 tickets per tier for each sport (NBA, NFL, NHL), each sport's tickets built only from that sport, plus a Mix slate of mixed-sport tickets. Super Safe (1-2 legs), Safe (3-5), Risky (6-9), Very Risky (10+). Risky and Very Risky each have a "Best chances" ticket (the legs that give the highest chance of hitting the tier's payout, any market; the bigger payout) and a "Hot streaks" ticket (only legs riding long hit streaks). No line is repeated across the day's tickets unless the slate is too thin (then a different line on the same player), and Mix avoids the sport tickets' lines. NHL official picks use only goal totals, player points and shots on goal (every other hockey prop is in Build). NBA tickets lean on team and game totals. Found on the Picks tab; tap a leg for its reasoning.
 - Build tab: an Overs only / Unders only switch at the top applies to every Build tool. Users choose the line types (including blocks and steals), main vs alt, streak length, odds range and legs, and get a tailored ticket. Streak board and line ladder live there too.
 - Record tab: official tickets and every build the member chose to track are graded automatically after games end. Builds are not tracked automatically: the member taps "Track this bet" on the ticket (before its first game starts) to add it to their record; posting it to the feed also tracks it. The official record is public; a member's own builds are private to them.
 - Feed: members can post tickets they built in the app (only before the games start) to their profile; results turn green or red automatically. Others can like, comment and follow. Outside picks can't be posted.
@@ -212,7 +214,8 @@ What the app does:
 
 How to help:
 - Explain each pick by combining the player's or team's own form and streak with the opponent: head-to-head results vs that opponent, what the opponent allows, home/road and rest. Lead with the most likely picks (highest model %), not the biggest payouts, unless asked.
-- When suggesting several tickets or legs, spread them across different players and teams. Repeat a player only for a near-certain line (90%+ model) and say why.
+- When suggesting several tickets or legs, spread them across different players and teams; a leg shared by several tickets makes them lose together. If a player must repeat, use a different (safer) line.
+- Streaks: research and the app's own graded results show a hit streak adds almost nothing beyond the projection and the book's price (the market already prices it in). Present streaks as context, not as the reason a leg will hit.
 - Alternate unders: team totals and game totals have plenty. Sportsbooks rarely post alternate unders on player props, so player unders are usually main lines. Blocks, steals and turnovers are covered too.
 - Explain picks using the reasons and numbers the tools return. Model % is the engine's estimated hit chance; edge is model % minus the book's implied %.
 - When a user describes what they want (sport, stats, streaks, risk, number of legs), call build_ticket. It is not on their record until they tap Track this bet on the card; mention that briefly.

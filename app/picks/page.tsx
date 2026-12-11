@@ -3,7 +3,7 @@ import { requireAccess } from '@/lib/auth';
 import { getOfficialTickets, getSlateMeta } from '@/lib/db';
 import { TIERS, TIER_ORDER } from '@/lib/engine/tiers';
 import { parseSport, SLATE_SPORTS, SPORT_LABEL, type Tier } from '@/lib/engine/types';
-import { ticketFromRow } from '@/lib/view';
+import { STYLE_LABEL, ticketFromRow } from '@/lib/view';
 import { formatDay } from '@/lib/time';
 import { TicketCard } from '@/components/TicketCard';
 
@@ -47,7 +47,9 @@ export default async function PicksPage({ searchParams }: { searchParams: Promis
       </p>
 
       {tickets.length ? (
-        tickets.map((t, i) => <TicketCard key={t.id} t={t} title={`Ticket ${t.ticketNo}`} collapsible defaultOpen={i === 0} />)
+        tickets.map((t, i) => (
+          <TicketCard key={t.id} t={t} title={t.style ? STYLE_LABEL[t.style] : `Ticket ${t.ticketNo}`} collapsible defaultOpen={i === 0} />
+        ))
       ) : (
         <div className="empty">
           {meta

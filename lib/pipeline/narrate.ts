@@ -9,6 +9,7 @@ export async function narrateTickets(tickets: Ticket[]): Promise<Map<string, str
   const payload = tickets.map((t) => ({
     id: `${t.tier}-${t.ticketNo}`,
     tier: TIERS[t.tier].label,
+    style: t.style === 'best' ? 'Best chances: the legs most likely to reach this payout' : t.style === 'streak' ? 'Hot streaks: legs riding long hit streaks' : undefined,
     odds: t.americanOdds,
     modelHitChance: Math.round(t.modelProb * 1000) / 10,
     legs: t.legs.map((l) => ({
@@ -23,8 +24,8 @@ export async function narrateTickets(tickets: Ticket[]): Promise<Map<string, str
     max_tokens: 3000,
     system:
       'You summarize sports betting tickets built by a statistical model. For each ticket write 2-3 plain sentences: ' +
-      'the common thread (streaks, matchup history, defensive matchup, injuries) and the main risk. Use only the data given. ' +
-      'Never promise wins. Reply with only a JSON object mapping each ticket id to its summary string.',
+      'the common thread (matchup, form, team totals, injuries, weather; streaks only as context, since the market already prices them) and the main risk. ' +
+      'Use only the data given. Never promise wins. Reply with only a JSON object mapping each ticket id to its summary string.',
     messages: [{ role: 'user', content: JSON.stringify(payload) }],
   });
   const text = textOf(msg.content);

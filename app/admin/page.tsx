@@ -21,6 +21,7 @@ interface RunState {
   errors?: string[];
   quota?: { remaining?: string; used?: string };
   sports?: string[];
+  weather?: string[];
   cards?: string[];
 }
 
@@ -162,6 +163,7 @@ export default async function AdminPage() {
             {s?.kept && ' · kept existing tickets (games started)'}
             {s?.quota?.remaining && ` · credits left: ${s.quota.remaining}`}
           </div>
+          {s?.weather?.length ? <p className="muted small">Stadium weather: {s.weather.join(' · ')}</p> : null}
           {s?.errors?.length ? <pre className="errors">{s.errors.slice(0, 6).join('\n')}</pre> : null}
         </div>
       ))}

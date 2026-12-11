@@ -17,7 +17,7 @@ export async function POST(req: Request) {
   if (!pool.length) return NextResponse.json({ error: `No ${SPORT_LABEL[sport]} lines analysed yet today.` }, { status: 404 });
   const ticket = buildCustomTicket(sport, pool, request);
   if (!ticket) {
-    return NextResponse.json({ error: 'Nothing matches those filters with a positive edge. Loosen the streak, odds range or line types.' }, { status: 404 });
+    return NextResponse.json({ error: 'Nothing matches those filters today. Loosen the streak, odds range or line types.' }, { status: 404 });
   }
   // Saved as a draft: it counts on the member's record only if they tap Track.
   const { id, tracked } = await saveTailored(viewer.userId, ticket, 'builder', request);

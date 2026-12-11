@@ -25,6 +25,7 @@ import { buildEventContexts } from './context';
 import { narrateTickets } from './narrate';
 import { saveSlate, setState } from '../db';
 import { etCompact, etDate } from '../time';
+import { nflGameWeather, weatherImpact } from '../data/weather';
 
 /**
  * off  = no odds key: every line is model-priced from free ESPN data ($0).
@@ -118,6 +119,7 @@ async function pickPlayers(sport: Sport, team: TeamRef, injuries: Injury[]): Pro
 export async function generateSlate(sport: Sport): Promise<GenerateResult> {
   const now = new Date();
   const errors: string[] = [];
+  const weatherLog: string[] = [];
   const mode = oddsMode();
 
   // The slate is one US Eastern calendar day: today's games that haven't started, or, once
@@ -192,8 +194,11 @@ export async function generateSlate(sport: Sport): Promise<GenerateResult> {
         p.stats.map((statKey) => ({ marketKey: 'probe', subjectType: 'player' as const, subjectName: p.name, statKey, side: 'Over' as const, point: 0, prices: [] })),
       );
 
-      // 3. Two seasons of context for every subject.
-      const ctx = await buildEventContexts({ sport, home: homeRef, away: awayRef, commenceTime: g.date, lines: [...bookLines, ...probes], injuries });
+      // 3. Two seasons of context for every subject (plus stadium weather for outdoor NFL games).
+      const weatherAt = sport === 'nfl' ? await nflGameWeather(homeRef.abbr, g.date, g.venue).catch(() => undefined) : undefined;
+      const weather = weatherAt ? weatherImpact(weatherAt.weather) : undefined;
+      if (weatherAt) weatherLog.push(`${awayRef.abbr} @ ${homeRef.abbr}: ${Math.round(weatherAt.weather.wind)} mph, ${Math.round(weatherAt.weather.temp)}°F, ${weatherAt.weather.precip} in`);
+      const ctx = await buildEventContexts({ sport, home: homeRef, away: awayRef, commenceTime: g.date, lines: [...bookLines, ...probes], injuries, weather });
 
       // 4. Model ladders for every subject/stat without a real price.
       const priced = new Set(bookLines.map((l) => subjectKey(l.subjectType, l.subjectName, l.statKey)));
@@ -260,6 +265,7 @@ export async function generateSlate(sport: Sport): Promise<GenerateResult> {
     creditsUsed,
     errors,
     quota: lastQuota,
+    ...(weatherLog.length ? { weather: weatherLog } : {}),
   });
 
   return { sport, slateDate, mode, events: games.length, analysed, legs: stored.length, tickets: saved, creditsUsed, kept, quotaRemaining: lastQuota.remaining, errors };
