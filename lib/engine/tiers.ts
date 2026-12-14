@@ -39,7 +39,7 @@ export const TIERS: Record<Tier, TierConfig> = {
     maxPerGame: 1,
     maxPerPlayer: 1,
     longshotSlots: 0,
-    score: (l) => l.modelProb + 0.5 * l.edge + 0.01 * l.confidence,
+    score: (l) => winScore(l) + 0.01 * l.confidence,
   },
   safe: {
     label: 'Safe',
@@ -56,7 +56,7 @@ export const TIERS: Record<Tier, TierConfig> = {
     maxPerGame: 2,
     maxPerPlayer: 1,
     longshotSlots: 0,
-    score: (l) => l.modelProb + 0.6 * l.edge + 0.01 * l.confidence,
+    score: (l) => winScore(l) + 0.01 * l.confidence,
   },
   risky: {
     label: 'Risky',
@@ -73,7 +73,7 @@ export const TIERS: Record<Tier, TierConfig> = {
     maxPerGame: 2,
     maxPerPlayer: 2,
     longshotSlots: 0,
-    score: (l) => l.modelProb + 0.5 * l.edge,
+    score: (l) => winScore(l),
   },
   very_risky: {
     label: 'Very Risky',
@@ -90,9 +90,23 @@ export const TIERS: Record<Tier, TierConfig> = {
     maxPerGame: 3,
     maxPerPlayer: 2,
     longshotSlots: 0,
-    score: (l) => l.modelProb + 0.5 * l.edge,
+    score: (l) => winScore(l),
   },
 };
+
+/**
+ * Picks are ranked by how likely they are to win. Price only breaks near-ties (most people bet on one app,
+ * so a better price at some other book shouldn't decide a pick), and a line few apps carry gives way to one
+ * that everybody's app has.
+ */
+export const PRICE_WEIGHT = 0.15;
+export function availability(l: CandidateLeg): number {
+  if (l.pricing !== 'book' || !l.books) return 0;
+  return l.books >= 3 ? 0 : l.books === 2 ? -0.005 : -0.015;
+}
+export function winScore(l: CandidateLeg): number {
+  return l.modelProb + PRICE_WEIGHT * l.edge + availability(l);
+}
 
 function isTotal(l: CandidateLeg) {
   return l.subjectType === 'team' || l.subjectType === 'game';
@@ -500,7 +514,7 @@ export function filterPool(candidates: CandidateLeg[], req: Partial<CustomReques
 }
 
 const SORTERS: Record<SortMode, (l: CandidateLeg) => number> = {
-  probability: (l) => l.modelProb + 0.5 * l.edge,
+  probability: (l) => winScore(l),
   edge: (l) => l.edge + 0.1 * l.modelProb,
   payout: (l) => l.ev + 0.15 * Math.min(americanToDecimal(l.price) - 1, 3),
   streak: (l) => l.streak + 5 * l.edge + l.modelProb,

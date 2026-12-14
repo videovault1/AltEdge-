@@ -131,6 +131,8 @@ export interface CandidateLeg {
   mainLine?: number; // estimated standard line for this subject
   price: number; // best American price across books
   book: string;
+  /** How many sportsbooks offer this exact line (more = easier to find on whatever app someone uses). */
+  books?: number;
   impliedProb: number;
   fairProb?: number; // de-vigged when both sides are offered
   modelProb: number;

@@ -219,7 +219,6 @@ export function buildCandidates(input: EventInput): CandidateLeg[] {
       // A price far better than the whole market is almost always stale or a data error.
       if (marketP !== undefined && marketP - implied > MAX_PRICE_GAP) continue;
       if (marketP !== undefined) p = calibrate(p, marketP, trust);
-      const priceEdge = marketP !== undefined ? marketP * americanToDecimal(best.price) - 1 : undefined;
 
       const dec = americanToDecimal(best.price);
       const edge = p - implied;
@@ -271,17 +270,17 @@ export function buildCandidates(input: EventInput): CandidateLeg[] {
       reasons.push(
         line.modelPriced
           ? `${projText} (±${round(proj.sd)}) vs ${vsText} → model ${pct(p)} (fair ${formatAmerican(fairPrice!)}). No book price pulled: worth it at ${formatAmerican(best.price)} or better on your book`
-          : `${projText} (±${round(proj.sd)}) vs ${vsText} → stats say ${pct(statsModel)}, market-adjusted ${pct(p)} vs book ${pct(implied)} at ${formatAmerican(best.price)} (${bookName})`,
+          : `${projText} (±${round(proj.sd)}) vs ${vsText} → stats say ${pct(statsModel)}, ${pct(p)} to hit after checking it against the sportsbooks`,
       );
       if (proj.volume) {
         const v = proj.volume;
         reasons.push(`Opportunity: ~${round(v.units)} ${v.unit} × ${v.rate >= 1 ? round(v.rate, 1) : round(v.rate, 3)} per unit → ${round(v.mean)}`);
       }
-      if (curve && priceEdge !== undefined && marketP !== undefined) {
+      if (curve && marketP !== undefined) {
+        const offered = line.prices.length;
         reasons.push(
-          priceEdge >= 0.015
-            ? `Price edge: ${bookName} pays ${formatAmerican(best.price)} on a line the ${curve.books}-book market makes ${pct(marketP)} (${priceEdge >= 0 ? '+' : ''}${pct(priceEdge, 1)} expected value)`
-            : `Market (${curve.books} book${curve.books === 1 ? '' : 's'}): fair ${pct(marketP)} for this line`,
+          `Sportsbooks: ${curve.books > 1 ? `${curve.books} books' lines` : "the book's line"} make this about ${pct(marketP)} to hit` +
+            (offered > 1 ? ` · on ${offered} apps, best ${formatAmerican(best.price)} at ${bookName}` : ` · ${formatAmerican(best.price)} at ${bookName}`),
         );
       }
       reasons.push(
@@ -337,6 +336,7 @@ export function buildCandidates(input: EventInput): CandidateLeg[] {
         mainLine,
         price: best.price,
         book: line.modelPriced ? 'Model line' : bookName,
+        books: line.modelPriced ? undefined : line.prices.length,
         impliedProb: implied,
         fairProb: marketP ?? fair,
         modelProb: p,
