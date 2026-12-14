@@ -20,6 +20,8 @@ export interface Profile {
   created_at: string;
   /** The sportsbook app they bet on (lib/books key); null = best price anywhere. */
   sportsbook?: string | null;
+  /** Newest "What's new" update they dismissed. */
+  seen_update?: string | null;
 }
 
 /** How someone gets in: admin, comped (you approved them), paying, on trial, expired, or banned. */

@@ -66,6 +66,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
         </p>
       </div>
 
+      <Link href="/updates">What&apos;s new in the app</Link>
       <Link href="/terms">Terms of Use &amp; Disclaimer</Link>
       <form action={signOut}>
         <button className="btn">Sign out</button>

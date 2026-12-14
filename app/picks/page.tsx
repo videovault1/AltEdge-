@@ -8,6 +8,9 @@ import { formatDay } from '@/lib/time';
 import { TicketCard } from '@/components/TicketCard';
 import { ChallengeCard } from '@/components/ChallengeCard';
 import { BookPicker } from '@/components/BookPicker';
+import { StreakLadder } from '@/components/StreakLadder';
+import { WhatsNew } from '@/components/WhatsNew';
+import { unseenUpdates } from '@/lib/changelog';
 import { getChallengeState, getMyChallenge } from '@/lib/challenge';
 import { bookByKey } from '@/lib/books';
 
@@ -30,7 +33,9 @@ export default async function PicksPage({ searchParams }: { searchParams: Promis
 
   return (
     <div className="stack">
+      <WhatsNew updates={unseenUpdates(viewer.profile.seen_update, viewer.profile.created_at)} />
       <BookPicker value={book?.key ?? null} compact />
+      <StreakLadder initialSport={sport} />
       {challenge && <ChallengeCard tally={challenge} today={challenge.today} mine={mine} book={book} />}
       <div className="picks-top">
         <span className="muted small">{meta ? `${formatDay(meta.slateDate)} · ${meta.events} game${meta.events === 1 ? '' : 's'}` : 'Picks post around noon ET'}</span>

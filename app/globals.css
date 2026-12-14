@@ -61,7 +61,7 @@ button { -webkit-tap-highlight-color: transparent; }
 .rg { max-width: 620px; margin: 8px auto 0; padding: 0 16px 16px; color: var(--muted); font-size: 11px; text-align: center; }
 
 .tabbar {
-  position: fixed; bottom: 0; left: 0; right: 0; z-index: 20; display: grid; grid-template-columns: repeat(4, 1fr);
+  position: fixed; bottom: 0; left: 0; right: 0; z-index: 20; display: grid; grid-template-columns: repeat(5, 1fr);
   background: rgba(9, 12, 16, 0.97); backdrop-filter: blur(12px); border-top: 1px solid var(--line);
   padding: 8px 4px calc(6px + env(safe-area-inset-bottom));
 }
@@ -389,3 +389,21 @@ a.rec-link.on { box-shadow: inset 0 0 0 1.5px var(--accent); }
 .ch-lost { display: flex; flex-direction: column; gap: 3px; padding: 10px; border-radius: 10px; background: rgba(255, 107, 107, 0.12); border: 1px solid rgba(255, 107, 107, 0.35); font-size: 13.5px; }
 .ch-lost strong { color: var(--bad); }
 .ch-slip { position: sticky; bottom: 8px; display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; background: var(--panel-2); border: 1px solid var(--line-2); border-radius: 10px; padding: 10px; font-size: 13.5px; }
+
+/* What's new */
+.whats-new { border: 1px solid var(--accent); }
+.whats-new .eyebrow { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent); font-weight: 700; }
+.whats-new .plain { margin-top: 4px; color: var(--text); }
+.whats-new .plain li { margin-bottom: 4px; }
+
+/* Streak ladder (home) and the Streaks tab */
+.streak-ladder { border: 1px solid color-mix(in srgb, var(--warn) 55%, var(--line-2)); background: linear-gradient(135deg, color-mix(in srgb, var(--warn) 10%, var(--panel)), var(--panel)); }
+.sl-toggle { display: flex; align-items: center; gap: 10px; width: 100%; background: none; border: 0; color: inherit; font: inherit; padding: 0; cursor: pointer; text-align: left; }
+.sl-flame { font-size: 22px; line-height: 1; }
+.sl-chev { color: var(--muted); }
+.streak-ladder.open .sl-toggle { margin-bottom: 8px; }
+.sl-list { display: flex; flex-direction: column; gap: 10px; }
+.sl-row { display: flex; gap: 12px; align-items: flex-start; border-top: 1px solid var(--line); padding-top: 9px; }
+.streak-lengths { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.tabs button.hot-tab { color: var(--warn); font-weight: 800; }
+.tabs button.hot-tab.on { border-bottom-color: var(--warn); }

@@ -27,6 +27,18 @@ function screenOf(path: string, q: URLSearchParams): { label: string; starters: 
       starters: [`Explain today's ${sport} ${tier} Ticket 1`, 'Swap the weakest leg for something safer', `Build me a riskier ${sport} ticket from tonight's streaks`, ...general],
     };
   }
+  if (path.startsWith('/streaks')) {
+    return {
+      label: 'Streaks (live runs of hits, 3+ to 20+ in a row)',
+      starters: ['Longest streaks tonight that are still good value', 'Build me a ticket from 10+ game streaks', 'Any unders on a 15+ game run?', ...general],
+    };
+  }
+  if (path.startsWith('/challenge')) {
+    return {
+      label: 'Daily Challenge',
+      starters: ["Why is today's Challenge pick the safest?", 'How does the Challenge rollover work?', ...general],
+    };
+  }
   if (path.startsWith('/build')) {
     return {
       label: 'Build (custom tickets, streak board, line ladder)',

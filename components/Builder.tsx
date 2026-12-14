@@ -70,9 +70,19 @@ function Seg<T extends string | number>({ value, options, onChange }: { value: T
   );
 }
 
-export function Builder() {
-  const [tab, setTab] = useState<Tab>('build');
-  const [sport, setSport] = useState<Sport>('nba');
+const STREAK_LENGTHS = [3, 5, 10, 15, 20];
+
+export function Builder({
+  initialTab = 'build',
+  initialSport = 'nba',
+  initialBoardMin = 3,
+}: {
+  initialTab?: Tab;
+  initialSport?: Sport;
+  initialBoardMin?: number;
+} = {}) {
+  const [tab, setTab] = useState<Tab>(initialTab);
+  const [sport, setSport] = useState<Sport>(initialSport);
   const [stats, setStats] = useState<string[]>([]);
   const [lineType, setLineType] = useState<'both' | 'main' | 'alt'>('both');
   const [side, setSide] = useState<'any' | 'Over' | 'Under'>('any');
@@ -91,7 +101,7 @@ export function Builder() {
   const [ladderQuery, setLadderQuery] = useState({ subject: '', stat: 'points' });
   const [slip, setSlip] = useState<LegView[]>([]);
   // Streak board: its own minimum streak and sort, filters folded away until asked for.
-  const [boardMin, setBoardMin] = useState(3);
+  const [boardMin, setBoardMin] = useState(STREAK_LENGTHS.includes(initialBoardMin) ? initialBoardMin : 3);
   const [boardSort, setBoardSort] = useState<StreakSort>('streak');
   const [showFilters, setShowFilters] = useState(false);
   const [boardBusy, setBoardBusy] = useState(false);
@@ -229,15 +239,10 @@ export function Builder() {
       ))}
       <label className="lbl">Lines</label>
       <Seg value={lineType} onChange={setLineType} options={[{ v: 'both', label: 'Main + Alt' }, { v: 'main', label: 'Main only' }, { v: 'alt', label: 'Alt only' }]} />
-      {forBoard ? (
-        <>
-          <label className="lbl">Streak length</label>
-          <Seg value={boardMin} onChange={setBoardMin} options={[{ v: 3, label: '3+' }, { v: 5, label: '5+' }, { v: 7, label: '7+' }, { v: 10, label: '10+' }]} />
-        </>
-      ) : (
+      {!forBoard && (
         <>
           <label className="lbl">Active streak</label>
-          <Seg value={minStreak} onChange={setMinStreak} options={[{ v: 0, label: 'Any' }, { v: 3, label: '3+' }, { v: 5, label: '5+' }, { v: 7, label: '7+' }]} />
+          <Seg value={minStreak} onChange={setMinStreak} options={[{ v: 0, label: 'Any' }, ...STREAK_LENGTHS.map((n) => ({ v: n, label: `${n}+` }))]} />
         </>
       )}
       <label className="lbl">Odds per leg</label>
@@ -288,12 +293,12 @@ export function Builder() {
         {(
           [
             ['build', 'Build'],
-            ['streaks', 'Streak board'],
+            ['streaks', '🔥 Streaks'],
             ['ladder', 'Line ladder'],
             ['slip', `My slip${slip.length ? ` (${slip.length})` : ''}`],
           ] as [Tab, string][]
         ).map(([k, label]) => (
-          <button type="button" key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>
+          <button type="button" key={k} className={`${tab === k ? 'on' : ''} ${k === 'streaks' ? 'hot-tab' : ''}`} onClick={() => setTab(k)}>
             {label}
           </button>
         ))}
@@ -330,6 +335,10 @@ export function Builder() {
               {showFilters ? 'Done' : `Customize${activeFilters ? ` (${activeFilters})` : ''}`}
             </button>
           </div>
+          <div className="streak-lengths" role="group" aria-label="Streak length">
+            <span className="lbl">In a row</span>
+            <Seg value={boardMin} onChange={setBoardMin} options={STREAK_LENGTHS.map((n) => ({ v: n, label: `${n}+` }))} />
+          </div>
           <Seg value={boardSort} onChange={setBoardSort} options={BOARD_SORTS.map((o) => ({ v: o.key, label: o.label }))} />
           {showFilters && (
             <>
@@ -342,7 +351,7 @@ export function Builder() {
             </>
           )}
           {streaks?.length === 0 && !boardBusy && (
-            <div className="empty">No live streaks match these filters with a positive edge. Try a shorter streak or fewer line types.</div>
+            <div className="empty">No live {boardMin}+ streaks match these filters. Try a shorter streak or fewer line types.</div>
           )}
           <div className={`stack ${boardBusy ? 'dim' : ''}`}>
             {streaks?.map((s) => (

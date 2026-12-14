@@ -584,7 +584,8 @@ export function streakBoard(candidates: CandidateLeg[], req: Partial<CustomReque
   }
   const items: StreakItem[] = [];
   for (const [key, ladder] of ladders) {
-    const alive = ladder.filter((l) => l.streak >= minStreak && l.edge > MIN_BUILD_EDGE && l.price >= -600);
+    // Long runs (10+, 20+) mostly live on short-priced rungs, so the board goes down to -1000.
+    const alive = ladder.filter((l) => l.streak >= minStreak && l.edge > MIN_BUILD_EDGE && l.price >= -1000);
     if (!alive.length) continue;
     const best = [...alive].sort((a, b) => americanToDecimal(b.price) - americanToDecimal(a.price))[0];
     const safest = [...alive].sort((a, b) => b.modelProb - a.modelProb || b.streak - a.streak)[0];
