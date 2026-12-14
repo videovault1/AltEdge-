@@ -47,6 +47,73 @@ export interface Projection {
   oppAdj: number;
   restAdj: number;
   notes: string[];
+  /** Players: projected opportunity and production per unit, when the stat has a volume driver. */
+  volume?: VolumeProjection;
+}
+
+export interface VolumeProjection {
+  mean: number;
+  /** Projected minutes / time on ice / targets / carries / attempts. */
+  units: number;
+  /** Production per unit. */
+  rate: number;
+  unit: string;
+}
+
+/** How much of a player projection comes from opportunity x rate (vs his raw recent averages). */
+export const VOLUME_WEIGHT: Record<Sport, number> = { nba: 0.5, nhl: 0.4, nfl: 0.6, mma: 0 };
+
+/**
+ * Per-unit rates are noisy, so they're shrunk: toward a league rate for NFL efficiency stats (yards per
+ * target is mostly noise year to year), toward the player's own long-run rate elsewhere. `units` is how
+ * much opportunity the prior is worth.
+ */
+const VOLUME_PRIOR: Record<string, { rate?: number; units: number }> = {
+  'nfl:reception_yds': { rate: 7.6, units: 60 },
+  'nfl:receptions': { rate: 0.66, units: 40 },
+  'nfl:reception_longest': { rate: 2.2, units: 60 },
+  'nfl:rush_yds': { rate: 4.3, units: 120 },
+  'nfl:rush_reception_yds': { rate: 5.4, units: 80 },
+  'nfl:pass_yds': { rate: 6.9, units: 250 },
+  'nfl:pass_completions': { rate: 0.64, units: 200 },
+  'nfl:pass_tds': { rate: 0.045, units: 400 },
+  'nhl:goals': { units: 600 },
+  'nhl:points': { units: 400 },
+  'nhl:assists': { units: 400 },
+  'nhl:pp_points': { units: 500 },
+};
+const UNIT_NAME: Record<Sport, (statKey: string) => string> = {
+  nba: () => 'min',
+  nhl: () => 'min TOI',
+  nfl: (k) => (k.startsWith('pass_') ? 'attempts' : k === 'rush_yds' || k === 'rush_longest' ? 'carries' : k === 'rush_reception_yds' ? 'touches' : 'targets'),
+  mma: () => '',
+};
+
+/**
+ * Opportunity x production: projected opportunity from the last five games (most recent weighted most)
+ * blended with the season, times a recency-weighted per-unit rate shrunk toward its prior.
+ * Role changes (more minutes, a bigger target share) show up here within a game or two.
+ */
+export function volumeModel(history: GameLogEntry[], sport: Sport, statKey: string, currentSeason: number): VolumeProjection | undefined {
+  const played = history.filter((h) => (h.volume ?? 0) > 0);
+  if (played.length < 5) return undefined;
+  const w5 = [0.3, 0.25, 0.2, 0.15, 0.1];
+  const last = played.slice(0, 5);
+  const recentUnits = last.reduce((s, h, i) => s + h.volume! * w5[i], 0) / w5.slice(0, last.length).reduce((a, b) => a + b, 0);
+  const season = played.filter((h) => h.season === currentSeason);
+  const seasonUnits = season.length >= 3 ? mean(season.map((h) => h.volume!)) : recentUnits;
+  const units = 0.7 * recentUnits + 0.3 * seasonUnits;
+
+  const window = played.slice(0, 40);
+  const w = recencyWeights(window.length, PARAMS[sport].halfLife);
+  const wv = window.reduce((s, h, i) => s + w[i] * h.value, 0);
+  const wu = window.reduce((s, h, i) => s + w[i] * h.volume!, 0);
+  const longRate = played.reduce((s, h) => s + h.value, 0) / played.reduce((s, h) => s + h.volume!, 0);
+  const prior = VOLUME_PRIOR[`${sport}:${statKey}`] ?? { units: sport === 'nba' ? 150 : 250 };
+  const anchor = prior.rate ?? longRate;
+  const rate = (wv + prior.units * anchor) / (wu + prior.units);
+  if (!Number.isFinite(rate) || !(units > 0)) return undefined;
+  return { mean: units * rate, units, rate, unit: UNIT_NAME[sport](statKey) };
 }
 
 /** Home-court / home-field advantage in points, used for spreads and moneylines. */
@@ -121,6 +188,13 @@ function projectSeries(
     base += 0.3 * (venueAvg - allAvg);
   }
 
+  // Players: blend in opportunity x rate.
+  let volume: VolumeProjection | undefined;
+  if (subjectType === 'player' && VOLUME_WEIGHT[sport] > 0) {
+    volume = volumeModel(history, sport, statKey, ctx.currentSeason);
+    if (volume) base = (1 - VOLUME_WEIGHT[sport]) * base + VOLUME_WEIGHT[sport] * volume.mean;
+  }
+
   let oppAdj = 0;
   if (!isMargin && subjectType !== 'game' && ctx.oppDefense && ctx.oppDefense.games >= 5 && ctx.oppDefense.leagueAvg > 0) {
     const { allowedAvg, leagueAvg } = ctx.oppDefense;
@@ -155,7 +229,7 @@ function projectSeries(
       : sport === 'nhl'
         ? Math.max(1, base * 0.3)
         : Math.max(4, base * 0.06);
-  return { mean: base, sd: Math.max(sdRaw, floor), recentAvg, seasonAvg, allAvg, h2hAvg, venueAvg, oppAdj, restAdj, notes };
+  return { mean: base, sd: Math.max(sdRaw, floor), recentAvg, seasonAvg, allAvg, h2hAvg, venueAvg, oppAdj, restAdj, notes, volume };
 }
 
 /** Projection for a subject. Game totals average both teams' game-total histories. */
@@ -207,6 +281,11 @@ export const SKEW_SHIFT: Record<string, (mean: number) => number> = {
   assists: () => 0.2,
 };
 
+/** Small counts (blocks, steals, hockey stats...) are priced as Poisson; everything else as a normal curve. */
+export function isCountStat(statKey: string, sport: Sport, mean: number): boolean {
+  return (COUNT_STATS.has(statKey) || (sport === 'nhl' && statKey !== 'margin')) && mean < 10;
+}
+
 export interface ModelResult {
   modelProb: number;
   distProb: number;
@@ -229,7 +308,7 @@ export function modelProbability(
   oppositeStreak: number,
 ): ModelResult {
   // Goals, shots and other small counts follow a Poisson shape; hockey team and game goals too.
-  const useCount = (COUNT_STATS.has(statKey) || (sport === 'nhl' && statKey !== 'margin')) && proj.mean < 10;
+  const useCount = isCountStat(statKey, sport, proj.mean);
   // Right-skewed stats: the median sits below the average (books set lines near the median), so a
   // symmetric curve centred on the average leans too far to the over.
   const center = proj.mean - (useCount ? 0 : (SKEW_SHIFT[statKey]?.(proj.mean) ?? 0));

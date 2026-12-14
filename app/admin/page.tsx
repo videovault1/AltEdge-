@@ -53,12 +53,13 @@ export default async function AdminPage() {
   const yearly = members.filter((m) => m.kind === 'subscribed' && m.p.sub_plan === 'yearly').length;
   const stripeKeySet = !!process.env.STRIPE_SECRET_KEY;
   const mode = stripeMode();
-  const [nba, nfl, nhl, mix, mma, grade, stripeSetup] = await Promise.all([
+  const [nba, nfl, nhl, mix, mma, challenge, grade, stripeSetup] = await Promise.all([
     getState<RunState>('last_generate_nba'),
     getState<RunState>('last_generate_nfl'),
     getState<RunState>('last_generate_nhl'),
     getState<RunState>('last_generate_mix'),
     getState<RunState>('last_generate_mma'),
+    getState<RunState & { odds?: number; prob?: number; pool?: number }>('last_generate_challenge'),
     getState<RunState>('last_grade'),
     getState<{ at?: string; mode?: string; prices?: Record<string, string>; webhook?: string; errors?: string[] }>(`stripe_setup_${mode}`),
   ]);
@@ -167,6 +168,23 @@ export default async function AdminPage() {
           {s?.errors?.length ? <pre className="errors">{s.errors.slice(0, 6).join('\n')}</pre> : null}
         </div>
       ))}
+      <div className="card stack tight">
+        <div className="row between">
+          <strong>Daily Challenge</strong>
+          <form action={runGenerate}>
+            <input type="hidden" name="sport" value="challenge" />
+            <button className="btn small">Run now</button>
+          </form>
+        </div>
+        <div className="muted small">
+          Last run {when(challenge?.at)}
+          {challenge?.legs ? ` · ${challenge.legs} leg${challenge.legs === 1 ? '' : 's'} at ${challenge.odds! > 0 ? '+' : ''}${challenge.odds} (${Math.round((challenge.prob ?? 0) * 100)}%)` : ''}
+          {challenge?.pool !== undefined && ` · from ${challenge.pool} lines`}
+          {challenge?.kept && ' · kept (game started)'}
+          {' · posts 12:40 PM ET, after the sport runs'}
+        </div>
+        {challenge?.errors?.length ? <pre className="errors">{challenge.errors.slice(0, 4).join('\n')}</pre> : null}
+      </div>
       <div className="card stack tight">
         <div className="row between">
           <strong>Grading</strong>

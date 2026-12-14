@@ -6,6 +6,7 @@ import { buildCustomTicket, filterPool, ladderFor, streakBoard, TIERS, type Cust
 import { getOfficialTickets, getPool, getRecord, getSlateMeta, saveTailored } from '../db';
 import { claude, textOf, type Block, type Message } from './claude';
 import { etDate, etWeek } from '../time';
+import { getChallengeState } from '../challenge';
 
 export interface ChatMessage {
   role: 'user' | 'assistant';
@@ -82,6 +83,12 @@ const TOOLS = [
     },
   },
   {
+    name: 'get_challenge',
+    description:
+      "The daily Challenge: today's pick (the safest 1-2 leg play near -500, no player overs), the current run of straight wins and what $10/$100/$1,000 has grown to, and recent days.",
+    input_schema: { type: 'object', properties: {} },
+  },
+  {
     name: 'get_record',
     description:
       "One week's tracked results (Mon–Sun ET; the app shows records week by week): official picks by tier with legs hit, this user's own tracked builds, and leg hit rate by line type.",
@@ -140,6 +147,18 @@ function brief(l: CandidateLeg) {
 
 async function runTool(name: string, input: Input, userId: string, built: (Ticket & { id: string; tracked: boolean })[]): Promise<unknown> {
   const sport = parseSport(input.sport);
+  if (name === 'get_challenge') {
+    const s = await getChallengeState(30);
+    return {
+      streak: s.run.streak,
+      bestRun: s.run.best,
+      grownFrom10: Math.round(10 * s.run.multiplier * 100) / 100,
+      goalsFrom10: { day10: 61.92, day20: 383.38, day30: 2373.76 },
+      typicalDailyChance: Math.round(s.avgProb * 100),
+      today: s.today ? { odds: s.today.americanOdds, legs: s.today.legs.map((l) => l.selection), result: s.today.status } : 'posts around 12:40 PM ET',
+      recent: s.days.slice(0, 10).map((d) => ({ date: d.date, result: d.status, picks: d.picks, odds: d.odds })),
+    };
+  }
   if (name === 'get_record') return getRecord(userId, etWeek(Math.max(0, Math.floor(Number(input.weeks_ago) || 0))));
   if (name === 'get_official_picks') {
     const meta = await getSlateMeta(sport);
@@ -205,6 +224,7 @@ What the app does:
 - Model % is market-anchored: it starts from the book's no-vig chance and keeps only part of the stats model's disagreement, because graded results showed the raw stats model was overconfident while book prices were close to what happened. NBA player props keep the most of the model's view; NFL and NHL the least.
 - Official picks: 2 tickets per tier for each sport (NBA, NFL, NHL), each sport's tickets built only from that sport, plus a Mix slate of mixed-sport tickets. Super Safe (1-2 legs), Safe (3-5), Risky (6-9), Very Risky (10+). Risky and Very Risky each have a "Best chances" ticket (the legs that give the highest chance of hitting the tier's payout, any market; the bigger payout) and a "Hot streaks" ticket (only legs riding long hit streaks). No line is repeated across the day's tickets unless the slate is too thin (then a different line on the same player), and Mix avoids the sport tickets' lines. NHL official picks use only goal totals, player points and shots on goal (every other hockey prop is in Build). NBA tickets lean on team and game totals. Found on the Picks tab; tap a leg for its reasoning.
 - Build tab: an Overs only / Unders only switch at the top applies to every Build tool. Users choose the line types (including blocks and steals), main vs alt, streak length, odds range and legs, and get a tailored ticket. Streak board and line ladder live there too.
+- Daily Challenge (top of the Picks screen and /challenge): each day the safest play near -500, one or two legs, only spreads, moneylines, team/game totals and player unders (no player overs, so an injury can't sink it). Winnings ride from $10, $100 or $1,000; a loss starts a new run. Goals at 10, 20 and 30 straight wins ($10 -> $61.92, $383.38, $2,373.76 at -500 a day). Be honest that long runs are rare: at ~85% a day, 10 straight is about 1 in 5, 30 straight under 1%.
 - Record tab: official tickets and every build the member chose to track are graded automatically after games end. Builds are not tracked automatically: the member taps "Track this bet" on the ticket (before its first game starts) to add it to their record; posting it to the feed also tracks it. The official record is public; a member's own builds are private to them.
 - Feed: members can post tickets they built in the app (only before the games start) to their profile; results turn green or red automatically. Others can like, comment and follow. Outside picks can't be posted.
 - The assistant (you) opens from the Ask AI bar at the bottom of every screen as a panel the member can resize, clear or close while they keep scrolling.

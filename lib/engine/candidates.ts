@@ -10,8 +10,9 @@ import {
   type SubjectContext,
   type TeamRef,
 } from './types';
+import { curveKind, fitMarketCurve, marketProb } from './market';
 import { calibrate, MODEL_TRUST, noVig } from './calibrate';
-import { countHits, currentStreak, modelProbability, PARAMS, project } from './features';
+import { countHits, currentStreak, isCountStat, modelProbability, PARAMS, project } from './features';
 import { americanToDecimal, decimalToAmerican, devig, formatAmerican, impliedProb, mean, pct, round } from './math';
 
 /**
@@ -126,6 +127,9 @@ function sideWord(side: Side): string {
   return side === 'Over' ? 'over' : 'under';
 }
 
+/** A price this much better than the market's fair chance is treated as stale or a data error and skipped. */
+export const MAX_PRICE_GAP = 0.15;
+
 export function buildCandidates(input: EventInput): CandidateLeg[] {
   const { sport, homeTeam, awayTeam } = input;
   const matchup = `${awayTeam.abbr} @ ${homeTeam.abbr}`;
@@ -158,6 +162,9 @@ export function buildCandidates(input: EventInput): CandidateLeg[] {
     const h2hEntries = ctx.history.filter((h) => h.opponentId === ctx.opponent.espnId);
     const h2hVals = h2hEntries.map((h) => h.value);
     const proj = project(ctx, sport, subjectType, statKey);
+    // The market's own curve for this ladder, from every book's two-way prices.
+    const count = isCountStat(statKey, sport, proj.mean);
+    const curve = fitMarketCurve(ladder, proj.sd, count, curveKind(sport, statKey, count));
     const altLadder = ladder.filter((l) => lineTypeOf(l) === 'alt');
     const mainLadder = ladder.filter((l) => lineTypeOf(l) === 'main');
     const mainLine =
@@ -205,9 +212,14 @@ export function buildCandidates(input: EventInput): CandidateLeg[] {
 
       // Small samples: pull the model back toward the market.
       if (!line.modelPriced && values.length < fullSample) p = implied + (p - implied) * (values.length / fullSample);
-      // Then anchor to the market: the no-vig price plus only the trusted part of the model's disagreement.
+      // Then anchor to the market: the consensus curve's fair chance for this exact rung (or this price's own
+      // no-vig chance when no book quotes both sides), plus only the trusted part of the model's disagreement.
       const statsModel = model.modelProb;
-      if (!line.modelPriced) p = calibrate(p, fair ?? noVig(implied, lineTypeOf(line)), trust);
+      const marketP = line.modelPriced ? undefined : curve ? marketProb(curve, line.point, line.side) : (fair ?? noVig(implied, lineTypeOf(line)));
+      // A price far better than the whole market is almost always stale or a data error.
+      if (marketP !== undefined && marketP - implied > MAX_PRICE_GAP) continue;
+      if (marketP !== undefined) p = calibrate(p, marketP, trust);
+      const priceEdge = marketP !== undefined ? marketP * americanToDecimal(best.price) - 1 : undefined;
 
       const dec = americanToDecimal(best.price);
       const edge = p - implied;
@@ -261,6 +273,17 @@ export function buildCandidates(input: EventInput): CandidateLeg[] {
           ? `${projText} (±${round(proj.sd)}) vs ${vsText} → model ${pct(p)} (fair ${formatAmerican(fairPrice!)}). No book price pulled: worth it at ${formatAmerican(best.price)} or better on your book`
           : `${projText} (±${round(proj.sd)}) vs ${vsText} → stats say ${pct(statsModel)}, market-adjusted ${pct(p)} vs book ${pct(implied)} at ${formatAmerican(best.price)} (${bookName})`,
       );
+      if (proj.volume) {
+        const v = proj.volume;
+        reasons.push(`Opportunity: ~${round(v.units)} ${v.unit} × ${v.rate >= 1 ? round(v.rate, 1) : round(v.rate, 3)} per unit → ${round(v.mean)}`);
+      }
+      if (curve && priceEdge !== undefined && marketP !== undefined) {
+        reasons.push(
+          priceEdge >= 0.015
+            ? `Price edge: ${bookName} pays ${formatAmerican(best.price)} on a line the ${curve.books}-book market makes ${pct(marketP)} (${priceEdge >= 0 ? '+' : ''}${pct(priceEdge, 1)} expected value)`
+            : `Market (${curve.books} book${curve.books === 1 ? '' : 's'}): fair ${pct(marketP)} for this line`,
+        );
+      }
       reasons.push(
         `${statKey === 'margin' ? 'Has ' + lineWord : 'Cleared ' + lineWord} in ${hitL10.hits}/${hitL10.games} last games` +
           (hitSeason.games ? `, ${hitSeason.hits}/${hitSeason.games} this season` : ''),
@@ -315,7 +338,7 @@ export function buildCandidates(input: EventInput): CandidateLeg[] {
         price: best.price,
         book: line.modelPriced ? 'Model line' : bookName,
         impliedProb: implied,
-        fairProb: fair,
+        fairProb: marketP ?? fair,
         modelProb: p,
         edge,
         ev,

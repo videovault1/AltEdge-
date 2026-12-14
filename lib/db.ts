@@ -313,6 +313,49 @@ export async function getSlateMeta(sport: SlateSport): Promise<{ slateDate: stri
   return { slateDate: data.slate_date as string, generatedAt: data.generated_at as string, events: Number(data.events ?? 0), notes: (data.notes as string[]) ?? [] };
 }
 
+/**
+ * Saves the day's Challenge pick (one per day). A pick whose game has started is kept as is, so the run
+ * is never rewritten after the fact.
+ */
+/**
+ * Saves the day's Challenge pick. A posted pick stays put (people may have bet it) unless `replace` is set
+ * (an admin re-run), and never once one of its games has started.
+ */
+export async function saveChallenge(slateDate: string, t: Ticket, summary?: string, replace = false): Promise<{ saved: boolean; kept: boolean }> {
+  const sb = supabaseAdmin();
+  const { data: existing } = await sb
+    .from('tickets')
+    .select('id, legs(commence_time)')
+    .eq('source', 'challenge')
+    .eq('slate_date', slateDate)
+    .maybeSingle<{ id: string; legs?: { commence_time: string }[] }>();
+  if (existing) {
+    if (!replace || (existing.legs ?? []).some((l) => new Date(l.commence_time).getTime() < Date.now())) return { saved: false, kept: true };
+    await sb.from('tickets').delete().eq('id', existing.id);
+  }
+  const { data: row, error } = await sb
+    .from('tickets')
+    .insert({ source: 'challenge', origin: 'engine', slate_date: slateDate, summary: summary ?? null, ...ticketFields(t) })
+    .select('id')
+    .single();
+  if (error || !row) throw new Error(`challenge insert failed: ${errText(error)}`);
+  const { error: legErr } = await sb.from('legs').insert(t.legs.map((l, i) => legToRow(l, row.id, i)));
+  if (legErr) throw new Error(`challenge legs insert failed: ${errText(legErr)}`);
+  return { saved: true, kept: false };
+}
+
+/** Challenge picks, newest first. */
+export async function getChallengeTickets(limit = 120): Promise<TicketRow[]> {
+  const sb = supabaseAdmin();
+  const { data } = await sb
+    .from('tickets')
+    .select('*, legs(*)')
+    .eq('source', 'challenge')
+    .order('slate_date', { ascending: false })
+    .limit(limit);
+  return sortLegs((data ?? []) as TicketRow[]);
+}
+
 export async function getOfficialTickets(sport: SlateSport, slateDate: string): Promise<TicketRow[]> {
   const sb = supabaseAdmin();
   const { data } = await sb

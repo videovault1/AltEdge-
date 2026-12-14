@@ -11,6 +11,7 @@ import {
   getTwoSeasonPlayerGames,
   normName,
   statFromRow,
+  volumeFromRow,
   type Injury,
   type PlayerGame,
   type TeamGame,
@@ -57,6 +58,10 @@ interface KeyAbsence {
   status: string;
   teamAdj: number; // change to the team's projected points
   usageTag?: 'scorer' | 'qb' | 'skill';
+  /** Games he played this season, for with/without splits of his teammates. */
+  played?: Set<string>;
+  /** He played most of his team's recent games, so his absence isn't in their recent form yet. */
+  recentlyPlayed?: boolean;
   note: string;
 }
 
@@ -73,24 +78,25 @@ async function keyAbsences(sport: Sport, injuries: Injury[], teamGames: Map<stri
     const weight = playedRecently ? 1 : 0.3;
     const avg = (k: string) => mean(logs.map((g) => statFromRow(k, g.stats) ?? 0));
     const tail = playedRecently ? '' : ' (already missing recent games, partly priced into form)';
+    const split = { played: new Set(logs.map((g) => g.eventId)), recentlyPlayed: playedRecently };
     if (sport === 'nba') {
       const ppg = avg('points');
       if (ppg < 12) return undefined;
       const adj = -0.25 * ppg * weight;
-      return { player: inj.player, teamId: inj.teamId, status: inj.status, teamAdj: adj, usageTag: 'scorer', note: `${inj.player} ${inj.status.toUpperCase()} (${ppg.toFixed(1)} ppg)${tail}` };
+      return { player: inj.player, teamId: inj.teamId, status: inj.status, teamAdj: adj, usageTag: 'scorer', note: `${inj.player} ${inj.status.toUpperCase()} (${ppg.toFixed(1)} ppg)${tail}`, ...split };
     }
     if (sport === 'nhl') {
       // A top scorer out takes a little off his team's goals; depth players barely move it.
       const ppg = avg('points');
       if (ppg < 0.75) return undefined;
-      return { player: inj.player, teamId: inj.teamId, status: inj.status, teamAdj: -0.15 * weight, usageTag: 'scorer', note: `${inj.player} ${inj.status.toUpperCase()} (${ppg.toFixed(2)} pts/game)${tail}` };
+      return { player: inj.player, teamId: inj.teamId, status: inj.status, teamAdj: -0.15 * weight, usageTag: 'scorer', note: `${inj.player} ${inj.status.toUpperCase()} (${ppg.toFixed(2)} pts/game)${tail}`, ...split };
     }
     if (inj.position === 'QB' && avg('pass_yds') >= 150) {
-      return { player: inj.player, teamId: inj.teamId, status: inj.status, teamAdj: -3.5 * weight, usageTag: 'qb', note: `QB ${inj.player} ${inj.status.toUpperCase()}${tail}` };
+      return { player: inj.player, teamId: inj.teamId, status: inj.status, teamAdj: -3.5 * weight, usageTag: 'qb', note: `QB ${inj.player} ${inj.status.toUpperCase()}${tail}`, ...split };
     }
     const scrimmage = avg('rush_reception_yds');
     if (scrimmage >= 60) {
-      return { player: inj.player, teamId: inj.teamId, status: inj.status, teamAdj: -1.0 * weight, usageTag: 'skill', note: `${inj.player} ${inj.status.toUpperCase()} (${scrimmage.toFixed(0)} scrimmage yds/g)${tail}` };
+      return { player: inj.player, teamId: inj.teamId, status: inj.status, teamAdj: -1.0 * weight, usageTag: 'skill', note: `${inj.player} ${inj.status.toUpperCase()} (${scrimmage.toFixed(0)} scrimmage yds/g)${tail}`, ...split };
     }
     return undefined;
   });
@@ -298,28 +304,48 @@ export async function buildEventContexts(input: EventContextInput): Promise<Even
           home: g.home,
           value: v,
           minutes: g.stats.minutes,
+          volume: volumeFromRow(sport, statKey, g.stats),
         });
       }
       if (!history.length) continue;
 
       const notes: string[] = [];
       let adj = 0;
-      const seasonAvg = mean(history.filter((h) => h.season === season).map((h) => h.value));
-      if (sport === 'nba' && ['points', 'assists', 'threes', 'pra', 'pa', 'pr'].includes(statKey)) {
+      const seasonHist = history.filter((h) => h.season === season);
+      const seasonAvg = mean(seasonHist.map((h) => h.value));
+
+      // With / without: how this player has actually done this season in games a now-out teammate missed.
+      let splitMult = 1;
+      for (const a of teammatesOut) {
+        if (!a.played) continue;
+        const without = seasonHist.filter((h) => !a.played!.has(h.eventId));
+        const withHim = seasonHist.filter((h) => a.played!.has(h.eventId));
+        if (without.length < 3 || withHim.length < 5) continue;
+        const wAvg = mean(without.map((h) => h.value));
+        const hAvg = mean(withHim.map((h) => h.value));
+        if (!(hAvg > 0)) continue;
+        let m = 1 + (without.length / (without.length + 6)) * (wAvg / hAvg - 1);
+        if (!a.recentlyPlayed) m = 1 + 0.4 * (m - 1); // his absence is already in recent form
+        splitMult *= Math.min(1.35, Math.max(0.8, m));
+        notes.push(`Without ${a.player} this season: ${Math.round(wAvg * 10) / 10} in ${without.length} games (vs ${Math.round(hAvg * 10) / 10} with him)`);
+      }
+      splitMult = Math.min(1.45, Math.max(0.75, splitMult));
+
+      if (sport === 'nba' && splitMult === 1 && ['points', 'assists', 'threes', 'pra', 'pa', 'pr'].includes(statKey)) {
         const outScorers = teammatesOut.filter((a) => a.usageTag === 'scorer' && a.teamAdj < -2);
         if (outScorers.length) {
           adj += seasonAvg * 0.05 * Math.min(2, outScorers.length);
           notes.push(`Usage bump: ${outScorers.map((a) => a.player).join(', ')} out`);
         }
       }
-      if (sport === 'nfl' && ['receptions', 'reception_yds', 'rush_reception_yds'].includes(statKey)) {
+      if (sport === 'nfl' && splitMult === 1 && ['receptions', 'reception_yds', 'rush_reception_yds'].includes(statKey)) {
         if (teammatesOut.some((a) => a.usageTag === 'qb')) {
           adj -= seasonAvg * 0.08;
           notes.push('Starting QB out: downgrade');
         }
       }
       if (injury) notes.push(`${name} listed ${injury.status}${injury.detail ? `: ${injury.detail}` : ''}`);
-      let mult = sport === 'nfl' && weather ? weatherMult(statKey, weather) : 1;
+      let mult = splitMult * (sport === 'nfl' && weather ? weatherMult(statKey, weather) : 1);
       if (mult !== 1) notes.push(...weatherNotes);
       // The book's team total vs the team's usual scoring.
       const ratio = teamRatio.get(team.espnId);

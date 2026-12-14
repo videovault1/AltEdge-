@@ -6,7 +6,7 @@ import { MARKETS } from './markets';
 const BASE = 'https://api.the-odds-api.com/v4';
 export const SPORT_KEY: Record<Sport, string> = { nba: 'basketball_nba', nfl: 'americanfootball_nfl', nhl: 'icehockey_nhl', mma: 'mma_mixed_martial_arts' };
 
-const DEFAULT_BOOKS = 'draftkings,fanduel,betmgm,fanatics,hardrockbet,hardrockbet_fl';
+const DEFAULT_BOOKS = 'draftkings,fanduel,betmgm,williamhill_us,espnbet,fanatics,betrivers,hardrockbet,hardrockbet_fl,ballybet';
 
 function key(): string {
   const k = process.env.ODDS_API_KEY;

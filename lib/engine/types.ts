@@ -38,6 +38,8 @@ export interface GameLogEntry {
   home: boolean;
   value: number; // the stat being studied in this game
   minutes?: number; // players only (NBA)
+  /** Players: the game's opportunity (minutes, time on ice, targets, carries, pass attempts). */
+  volume?: number;
 }
 
 /** A single offered price for one side of one line at one sportsbook. */

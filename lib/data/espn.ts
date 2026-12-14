@@ -189,6 +189,10 @@ function parseStat(raw: string | undefined, name: string): Record<string, number
     const [x, y] = raw.split('-').map((v) => parseFloat(v));
     out[a] = Number.isFinite(x) ? x : 0;
     out[b] = Number.isFinite(y) ? y : 0;
+  } else if (/^\d+:\d{2}$/.test(raw)) {
+    // Time on ice "19:56" => 19.93 minutes
+    const [m, s] = raw.split(':').map(Number);
+    out[name] = m + s / 60;
   } else {
     const v = parseFloat(raw);
     out[name] = Number.isFinite(v) ? v : 0;
@@ -215,6 +219,9 @@ export const getPlayerGames = memoize(async (sport: Sport, athleteId: string, se
         seen.add(ev.eventId);
         const stats: Record<string, number> = {};
         names.forEach((n, i) => Object.assign(stats, parseStat(ev.stats[i], n)));
+        // Hockey time on ice, whatever ESPN names it.
+        const toiKey = names.find((n) => /timeonice/i.test(n));
+        if (toiKey && stats[toiKey] !== undefined) stats.toi = stats[toiKey];
         games.push({
           eventId: ev.eventId,
           date: meta.gameDate,
@@ -238,6 +245,25 @@ export async function getTwoSeasonPlayerGames(sport: Sport, athleteId: string): 
     getPlayerGames(sport, athleteId, s - 1).catch(() => [] as PlayerGame[]),
   ]);
   return [...cur, ...prev].sort((a, b) => b.date.localeCompare(a.date));
+}
+
+/**
+ * The opportunity behind a stat in one game: minutes (NBA), time on ice (NHL), targets, carries or pass
+ * attempts (NFL). Undefined when the stat has no volume driver.
+ */
+export function volumeFromRow(sport: Sport, statKey: string, s: Record<string, number>): number | undefined {
+  if (sport === 'nba') return s.minutes;
+  if (sport === 'nhl') return statKey === 'saves' ? undefined : s.toi;
+  if (sport === 'nfl') {
+    if (['receptions', 'reception_yds', 'reception_longest'].includes(statKey)) return s.receivingTargets;
+    if (['rush_yds', 'rush_longest'].includes(statKey)) return s.rushingAttempts;
+    if (statKey === 'rush_reception_yds') {
+      const v = (s.receivingTargets ?? 0) + (s.rushingAttempts ?? 0);
+      return s.receivingTargets === undefined && s.rushingAttempts === undefined ? undefined : v;
+    }
+    if (['pass_yds', 'pass_tds', 'pass_completions'].includes(statKey)) return s.passingAttempts;
+  }
+  return undefined;
 }
 
 /** Extracts the value of one engine stat from a game-log row. Undefined if the row can't produce it. */

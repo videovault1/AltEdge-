@@ -5,6 +5,7 @@ import { supabaseAdmin } from '@/lib/supabase/server';
 import { generateSlate } from '@/lib/pipeline/generate';
 import { generateMix } from '@/lib/pipeline/mix';
 import { generateMma } from '@/lib/pipeline/mma';
+import { generateChallenge } from '@/lib/pipeline/challenge';
 import { parseSport } from '@/lib/engine/types';
 import { gradePending } from '@/lib/pipeline/grade';
 import { errText, setState } from '@/lib/db';
@@ -43,6 +44,16 @@ export async function removeAllowlist(formData: FormData) {
 
 export async function runGenerate(formData: FormData) {
   await requireAdmin();
+  if (formData.get('sport') === 'challenge') {
+    try {
+      await generateChallenge({ replace: true });
+    } catch (e) {
+      await setState('last_generate_challenge', { at: new Date().toISOString(), errors: [errText(e)] });
+    }
+    revalidatePath('/admin');
+    revalidatePath('/picks');
+    return;
+  }
   const sport = parseSport(formData.get('sport'));
   try {
     if (sport === 'mix') await generateMix();

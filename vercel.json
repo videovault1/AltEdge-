@@ -23,6 +23,14 @@
     {
       "path": "/api/cron/generate?sport=mma",
       "schedule": "30 16 * * *"
+    },
+    {
+      "path": "/api/cron/generate?sport=challenge",
+      "schedule": "40 17 * * *"
+    },
+    {
+      "path": "/api/cron/generate?sport=challenge&retry=1",
+      "schedule": "40 18 * * *"
     }
   ]
 }

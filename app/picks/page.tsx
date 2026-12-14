@@ -6,6 +6,8 @@ import { parseSport, SLATE_SPORTS, SPORT_LABEL, type Tier } from '@/lib/engine/t
 import { STYLE_LABEL, ticketFromRow } from '@/lib/view';
 import { formatDay } from '@/lib/time';
 import { TicketCard } from '@/components/TicketCard';
+import { ChallengeCard } from '@/components/ChallengeCard';
+import { getChallengeState } from '@/lib/challenge';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,13 +16,14 @@ export default async function PicksPage({ searchParams }: { searchParams: Promis
   const sp = await searchParams;
   const sport = parseSport(sp.sport);
   const tier: Tier = (TIER_ORDER as string[]).includes(sp.tier ?? '') ? (sp.tier as Tier) : 'safe';
-  const meta = await getSlateMeta(sport);
+  const [meta, challenge] = await Promise.all([getSlateMeta(sport), getChallengeState(30).catch(() => null)]);
   const rows = meta ? await getOfficialTickets(sport, meta.slateDate) : [];
   const tickets = rows.filter((t) => t.tier === tier).map(ticketFromRow);
   const cfg = TIERS[tier];
 
   return (
     <div className="stack">
+      {challenge && <ChallengeCard run={challenge.run} today={challenge.today} days={challenge.days} avgProb={challenge.avgProb} />}
       <div className="picks-top">
         <span className="muted small">{meta ? `${formatDay(meta.slateDate)} · ${meta.events} game${meta.events === 1 ? '' : 's'}` : 'Picks post around noon ET'}</span>
         <div className="seg mini">
