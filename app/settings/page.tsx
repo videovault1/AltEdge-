@@ -3,6 +3,7 @@ import { getViewer, requireUser, trialLabel } from '@/lib/auth';
 import { refreshSubscription } from '@/lib/stripe';
 import { HELPLINE, PLANS, SUPPORT_EMAIL, type PlanKey } from '@/lib/config';
 import { ProfileForm } from '@/components/ProfileForm';
+import { BookPicker } from '@/components/BookPicker';
 import { signOut } from '../actions';
 
 export const dynamic = 'force-dynamic';
@@ -27,6 +28,11 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
 
       <ProfileForm initial={{ handle: p.handle, displayName: p.display_name ?? '', bio: p.bio ?? '', avatarUrl: p.avatar_url }} />
       <Link href={`/u/${p.handle}`}>View my public profile</Link>
+
+      <div className="card stack tight">
+        <BookPicker value={p.sportsbook ?? null} />
+        <span className="muted small">Picks, Build, the AI and the Challenge use this app&apos;s lines and prices. Change it any time.</span>
+      </div>
 
       <div className="card stack tight">
         <strong>Membership</strong>

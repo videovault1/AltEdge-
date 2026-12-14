@@ -86,6 +86,28 @@ export function challengeTicket(pick: { legs: CandidateLeg[] }): Ticket {
   return makeTicket(sport, 'super_safe', 1, pick.legs);
 }
 
+// ---------- a member's own picks ----------
+
+/** Own picks: up to 3 lines, each -500 or shorter, same injury-proof bet types, different games. */
+export const CUSTOM = { maxLegs: 3, maxPrice: -500, leadMs: 5 * 60e3 };
+
+export function customEligible(l: CandidateLeg, now = Date.now()): boolean {
+  if (l.sport === 'mma' || l.pricing !== 'book') return false;
+  if (l.price > CUSTOM.maxPrice) return false;
+  if (new Date(l.commenceTime).getTime() <= now + CUSTOM.leadMs) return false;
+  if (l.subjectType === 'player') return l.side === 'Under' && l.statKey !== 'anytime_td';
+  return true;
+}
+
+/** A member's own pick for the day, or why it can't be one. */
+export function customTicket(legs: CandidateLeg[], now = Date.now()): Ticket | { error: string } {
+  if (!legs.length) return { error: 'Pick at least one line.' };
+  if (legs.length > CUSTOM.maxLegs) return { error: `Up to ${CUSTOM.maxLegs} lines.` };
+  if (legs.some((l) => !customEligible(l, now))) return { error: 'Every line has to be -500 or shorter, not a player over, and not started yet.' };
+  if (new Set(legs.map((l) => l.oddsEventId)).size < legs.length) return { error: 'One line per game.' };
+  return challengeTicket({ legs });
+}
+
 // ---------- the run ----------
 
 export interface ChallengeDay {
@@ -156,4 +178,32 @@ export function honestDailyProb(probs: number[], won: number, lost: number): num
 /** Chance of n straight wins at a daily win chance p, as "1 in N". */
 export function oneIn(p: number, n: number): number {
   return Math.max(1, Math.round(1 / p ** n));
+}
+
+/** A member's run: rides from their start until the first loss, which ends it (and stays on screen until they restart). */
+export interface MemberRun {
+  status: 'active' | 'lost';
+  streak: number;
+  /** What $1 has grown to (at the loss: what was riding when it lost). */
+  multiplier: number;
+  lostOn?: string;
+  /** Days graded so far (wins, losses and pushes). */
+  played: number;
+}
+
+export function memberRun(days: ChallengeDay[]): MemberRun {
+  const run: MemberRun = { status: 'active', streak: 0, multiplier: 1, played: 0 };
+  for (const d of [...days].sort((a, b) => a.date.localeCompare(b.date))) {
+    if (d.status === 'pending') continue;
+    run.played++;
+    if (d.status === 'won') {
+      run.streak++;
+      run.multiplier *= Number(d.settledDecimal ?? d.decimal) || 1;
+    } else if (d.status === 'lost') {
+      run.status = 'lost';
+      run.lostOn = d.date;
+      return run;
+    }
+  }
+  return run;
 }

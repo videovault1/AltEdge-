@@ -46,7 +46,7 @@ export async function generateMix(): Promise<MixResult> {
   });
   // The mix slate stores no pool of its own (Build reads each sport's pool), only its tickets and game count.
   const { saved, kept, poolError } = tickets.length
-    ? await saveSlate('mix', slateDate, [], tickets, summaries, [], events)
+    ? await saveSlate('mix', slateDate, [], tickets, summaries, [], events, pool)
     : { saved: 0, kept: false, poolError: undefined };
   if (poolError) errors.push(poolError);
   const result: MixResult = { sport: 'mix', slateDate, events, legs: pool.length, tickets: saved, kept, errors };

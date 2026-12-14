@@ -7,23 +7,31 @@ import { STYLE_LABEL, ticketFromRow } from '@/lib/view';
 import { formatDay } from '@/lib/time';
 import { TicketCard } from '@/components/TicketCard';
 import { ChallengeCard } from '@/components/ChallengeCard';
-import { getChallengeState } from '@/lib/challenge';
+import { BookPicker } from '@/components/BookPicker';
+import { getChallengeState, getMyChallenge } from '@/lib/challenge';
+import { bookByKey } from '@/lib/books';
 
 export const dynamic = 'force-dynamic';
 
 export default async function PicksPage({ searchParams }: { searchParams: Promise<{ sport?: string; tier?: string }> }) {
-  await requireAccess();
+  const viewer = await requireAccess();
+  const book = bookByKey(viewer.profile.sportsbook);
   const sp = await searchParams;
   const sport = parseSport(sp.sport);
   const tier: Tier = (TIER_ORDER as string[]).includes(sp.tier ?? '') ? (sp.tier as Tier) : 'safe';
-  const [meta, challenge] = await Promise.all([getSlateMeta(sport), getChallengeState(30).catch(() => null)]);
+  const [meta, challenge, mine] = await Promise.all([
+    getSlateMeta(sport),
+    getChallengeState(30).catch(() => null),
+    getMyChallenge(viewer.userId).catch(() => null),
+  ]);
   const rows = meta ? await getOfficialTickets(sport, meta.slateDate) : [];
   const tickets = rows.filter((t) => t.tier === tier).map(ticketFromRow);
   const cfg = TIERS[tier];
 
   return (
     <div className="stack">
-      {challenge && <ChallengeCard run={challenge.run} today={challenge.today} days={challenge.days} avgProb={challenge.avgProb} />}
+      <BookPicker value={book?.key ?? null} compact />
+      {challenge && <ChallengeCard tally={challenge} today={challenge.today} mine={mine} book={book} />}
       <div className="picks-top">
         <span className="muted small">{meta ? `${formatDay(meta.slateDate)} · ${meta.events} game${meta.events === 1 ? '' : 's'}` : 'Picks post around noon ET'}</span>
         <div className="seg mini">
@@ -51,7 +59,7 @@ export default async function PicksPage({ searchParams }: { searchParams: Promis
 
       {tickets.length ? (
         tickets.map((t, i) => (
-          <TicketCard key={t.id} t={t} title={t.style ? STYLE_LABEL[t.style] : `Ticket ${t.ticketNo}`} collapsible defaultOpen={i === 0} />
+          <TicketCard key={t.id} t={t} title={t.style ? STYLE_LABEL[t.style] : `Ticket ${t.ticketNo}`} collapsible defaultOpen={i === 0} book={book} />
         ))
       ) : (
         <div className="empty">

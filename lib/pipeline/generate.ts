@@ -249,7 +249,7 @@ export async function generateSlate(sport: Sport): Promise<GenerateResult> {
   });
   const stored = capPool(trimPool(pool));
   const poolKB = Math.round(JSON.stringify(stored).length / 1024);
-  const { saved, kept, poolError } = await saveSlate(sport, slateDate, stored, tickets, summaries, notes, games.length);
+  const { saved, kept, poolError } = await saveSlate(sport, slateDate, stored, tickets, summaries, notes, games.length, pool);
   if (poolError) errors.push(`pool not saved (${stored.length} legs, ${poolKB} KB): ${poolError}`);
   await setState(`last_generate_${sport}`, {
     at: new Date().toISOString(),

@@ -3,6 +3,10 @@ import assert from 'node:assert/strict';
 import { CHALLENGE, challengeEligible, challengeRun, challengeTicket, expectedRide, goalAmount, honestDailyProb, oneIn, onPace, pickChallenge } from '../lib/engine/challenge';
 import { americanToDecimal } from '../lib/engine/math';
 import type { CandidateLeg } from '../lib/engine/types';
+import { customEligible, customTicket, memberRun } from '../lib/engine/challenge';
+import { atBook, bookOptions, poolAtBook } from '../lib/engine/books';
+import { bookByKey } from '../lib/books';
+import { legFromCandidate, ticketAtBook, ticketFromEngine } from '../lib/view';
 
 const soon = new Date(Date.now() + 5 * 3600e3).toISOString();
 let n = 0;
@@ -82,3 +86,46 @@ assert.ok(honestDailyProb([0.84], 5, 5) < 0.75, 'a bad record pulls the quote do
 assert.ok(oneIn(0.85, 30) > 100);
 
 console.log(`Challenge tests passed. Pick: ${pick.legs.map((l) => l.id).join(' + ')} at ${t.americanOdds} (${(pick.prob * 100).toFixed(1)}%)`);
+
+// ---------- own picks, member runs, and a member's sportsbook ----------
+{
+  // Own picks: -500 or shorter, no player overs, max 3, one per game.
+  assert.ok(customEligible(leg({ price: -600 })));
+  assert.ok(!customEligible(leg({ price: -400 })), '-400 pays too much for the challenge');
+  assert.ok(!customEligible(leg({ subjectType: 'player', statKey: 'points', side: 'Over', price: -700 })));
+  const own = customTicket([leg({ id: 'x1', oddsEventId: 'e1', price: -600 }), leg({ id: 'x2', oddsEventId: 'e2', price: -800 }), leg({ id: 'x3', oddsEventId: 'e3', price: -900 })]);
+  assert.ok(!('error' in own) && own.legs.length === 3);
+  assert.ok('error' in customTicket([leg({ oddsEventId: 'e1', price: -600 }), leg({ oddsEventId: 'e1', price: -700 })]), 'one line per game');
+  assert.ok('error' in customTicket([1, 2, 3, 4].map((i) => leg({ oddsEventId: `f${i}`, price: -600 }))), 'max 3');
+
+  // A member's run stops at the first loss and keeps showing it.
+  const mr = memberRun([
+    { date: '2026-12-01', status: 'won', decimal: 1.2 },
+    { date: '2026-12-02', status: 'won', decimal: 1.2 },
+    { date: '2026-12-03', status: 'lost', decimal: 1.2 },
+    { date: '2026-12-04', status: 'won', decimal: 1.2 },
+  ]);
+  assert.deepEqual([mr.status, mr.streak, mr.lostOn], ['lost', 2, '2026-12-03']);
+  assert.ok(Math.abs(mr.multiplier - 1.44) < 1e-9, 'what was riding when it lost');
+  assert.equal(memberRun([{ date: '2026-12-05', status: 'pending', decimal: 1.2 }]).status, 'active');
+
+  // Sportsbook: lines the app carries, at its prices; its closest line when it lacks the exact one.
+  const hr = bookByKey('hardrock')!;
+  const a = leg({ id: 'u23', subjectType: 'player', subjectName: 'P', statKey: 'points', side: 'Under', line: 23.5, price: -400, odds: { fanduel: -400, draftkings: -450 } });
+  const b = leg({ id: 'u24', subjectType: 'player', subjectName: 'P', statKey: 'points', side: 'Under', line: 24.5, price: -500, modelProb: 0.86, selection: 'P Under 24.5', odds: { hardrockbet: -520, fanduel: -500 } });
+  assert.equal(atBook(a, hr), null, "Hard Rock doesn't carry it");
+  assert.equal(atBook(b, hr)!.price, -520);
+  assert.equal(atBook(leg({ odds: { hardrockbet_fl: -510, hardrockbet: -530 } }), hr)!.price, -510, 'Florida feed first');
+  assert.equal(poolAtBook([a, b], hr).length, 1);
+  const opts = bookOptions(a, [a, b])!;
+  assert.deepEqual([opts.fanduel?.price, opts.draftkings?.price], [-400, -450]);
+  assert.equal(opts.hardrock?.line, 24.5, "Hard Rock's closest line");
+  const tv = ticketFromEngine(challengeTicket({ legs: [a] }));
+  tv.legs[0].bookOdds = opts;
+  const atHr = ticketAtBook(tv, hr);
+  assert.ok(atHr.priced && atHr.swapped === 1 && atHr.ticket.legs[0].selection === 'P Under 24.5' && atHr.ticket.americanOdds === -520);
+  const caesars = ticketAtBook(tv, bookByKey('caesars'));
+  assert.equal(caesars.missing, 1, 'flagged when the app has nothing close');
+  assert.equal(legFromCandidate(b).bookOdds?.hardrock?.price, -520);
+}
+console.log('Own picks, member runs and sportsbook filters passed.');

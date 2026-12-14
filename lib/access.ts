@@ -18,6 +18,8 @@ export interface Profile {
   sub_period_end: string | null;
   sub_cancel_at_period_end: boolean;
   created_at: string;
+  /** The sportsbook app they bet on (lib/books key); null = best price anywhere. */
+  sportsbook?: string | null;
 }
 
 /** How someone gets in: admin, comped (you approved them), paying, on trial, expired, or banned. */

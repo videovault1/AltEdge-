@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { bookByKey } from '@/lib/books';
 import { apiViewer } from '@/lib/auth';
 import { chat, type ChatMessage } from '@/lib/ai/assistant';
 import { ticketFromEngine } from '@/lib/view';
@@ -18,7 +19,7 @@ export async function POST(req: Request) {
   }
   try {
     const context = typeof body.context === 'string' ? body.context.replace(/\s+/g, ' ').replace(/"/g, "'").slice(0, 160) : undefined;
-    const reply = await chat(messages, viewer.userId, context);
+    const reply = await chat(messages, viewer.userId, context, bookByKey(viewer.profile.sportsbook));
     return NextResponse.json({ text: reply.text, tickets: reply.tickets.map((t) => ticketFromEngine(t, t.id, t.tracked)) });
   } catch (e) {
     console.error(e);

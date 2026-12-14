@@ -31,7 +31,7 @@ export async function generateChallenge({ replace = false }: { replace?: boolean
     } else {
       const t = challengeTicket(pick);
       const summary = `Safest play near -500 today: ${pick.legs.map((l) => l.selection).join(' + ')}.`;
-      const saved = await saveChallenge(slateDate, t, summary, replace);
+      const saved = await saveChallenge(slateDate, t, summary, replace, pool);
       result = { ...result, legs: t.legs.length, odds: t.americanOdds, prob: t.modelProb, kept: saved.kept };
       if (saved.kept) errors.push(replace ? "Today's pick already started; kept it." : "Today's pick was already posted; kept it.");
     }

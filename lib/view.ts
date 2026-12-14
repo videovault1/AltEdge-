@@ -1,5 +1,8 @@
 // UI view models shared by server pages and client components (no server imports here).
 import type { CandidateLeg, Sport, Ticket, TicketStyle, Tier } from './engine/types';
+import type { BookOption, Sportsbook } from './books';
+import { bookOptions } from './engine/books';
+import { americanToDecimal, decimalToAmerican, impliedProb } from './engine/math';
 
 /** What live tracking needs to find a leg's number in the game's box score. */
 export interface LegTrack {
@@ -37,6 +40,12 @@ export interface LegView {
   flags: string[];
   result?: string;
   actual?: number | null;
+  /** Per app: this line's price there, or that app's closest line. */
+  bookOdds?: Record<string, BookOption> | null;
+  /** Shown at a member's app: the pick this leg stands in for (that app's closest line). */
+  swappedFrom?: string;
+  /** Shown at a member's app that doesn't carry this line or anything close. */
+  missingAt?: string;
 }
 
 /** Risky / Very Risky ticket styles. */
@@ -87,6 +96,7 @@ export function legFromCandidate(l: CandidateLeg): LegView {
     h2h: l.h2h.games ? `${l.h2h.hits}/${l.h2h.games}` : '',
     reasons: l.reasons,
     flags: l.flags,
+    bookOdds: bookOptions(l, []),
   };
 }
 
@@ -147,6 +157,7 @@ interface RowLike {
     flags: string[];
     result: string;
     actual: number | null;
+    book_odds?: Record<string, BookOption> | null;
   }[];
 }
 
@@ -194,7 +205,59 @@ export function ticketFromRow(r: RowLike): TicketView {
       flags: l.flags ?? [],
       result: l.result,
       actual: l.actual,
+      bookOdds: l.book_odds ?? null,
     })),
+  };
+}
+
+/**
+ * A pending ticket as it stands on the member's app: that app's prices, its closest line where it doesn't carry
+ * the exact one, and the payout recomputed. If a leg isn't on the app at all, it's flagged and the odds stay as posted.
+ */
+export function ticketAtBook(t: TicketView, book: Sportsbook | null | undefined): { ticket: TicketView; missing: number; swapped: number; priced: boolean } {
+  const none = { ticket: t, missing: 0, swapped: 0, priced: false };
+  if (!book || (t.status && t.status !== 'pending') || !t.legs.some((l) => l.bookOdds)) return none;
+  let missing = 0;
+  let swapped = 0;
+  let decimal = 1;
+  let probRatio = 1;
+  const legs = t.legs.map((l): LegView => {
+    const o = l.pricing === 'model' ? undefined : l.bookOdds?.[book.key];
+    if (!l.bookOdds || l.pricing === 'model') {
+      decimal *= americanToDecimal(l.price);
+      return l;
+    }
+    if (!o) {
+      missing++;
+      decimal *= americanToDecimal(l.price);
+      return { ...l, missingAt: book.name };
+    }
+    decimal *= americanToDecimal(o.price);
+    const implied = impliedProb(o.price);
+    if (o.line !== undefined) {
+      swapped++;
+      const p = o.modelProb ?? l.modelProb;
+      probRatio *= l.modelProb > 0 ? p / l.modelProb : 1;
+      return {
+        ...l,
+        selection: o.selection ?? l.selection,
+        price: o.price,
+        book: book.name,
+        modelProb: p,
+        impliedProb: implied,
+        edge: p - implied,
+        swappedFrom: l.selection,
+        track: l.track ? { ...l.track, line: o.line } : undefined,
+      };
+    }
+    return { ...l, price: o.price, book: book.name, impliedProb: implied, edge: l.modelProb - implied };
+  });
+  if (missing) return { ticket: { ...t, legs }, missing, swapped, priced: false };
+  return {
+    ticket: { ...t, legs, decimalOdds: decimal, americanOdds: decimalToAmerican(decimal), modelProb: Math.min(0.999, t.modelProb * probRatio) },
+    missing,
+    swapped,
+    priced: true,
   };
 }
 

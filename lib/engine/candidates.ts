@@ -337,6 +337,7 @@ export function buildCandidates(input: EventInput): CandidateLeg[] {
         price: best.price,
         book: line.modelPriced ? 'Model line' : bookName,
         books: line.modelPriced ? undefined : line.prices.length,
+        odds: line.modelPriced ? undefined : Object.fromEntries(line.prices.map((pr) => [pr.book, pr.price])),
         impliedProb: implied,
         fairProb: marketP ?? fair,
         modelProb: p,

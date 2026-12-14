@@ -7,6 +7,8 @@ import { getOfficialTickets, getPool, getRecord, getSlateMeta, saveTailored } fr
 import { claude, textOf, type Block, type Message } from './claude';
 import { etDate, etWeek } from '../time';
 import { getChallengeState } from '../challenge';
+import type { Sportsbook } from '../books';
+import { poolAtBook } from '../engine/books';
 
 export interface ChatMessage {
   role: 'user' | 'assistant';
@@ -145,7 +147,13 @@ function brief(l: CandidateLeg) {
   };
 }
 
-async function runTool(name: string, input: Input, userId: string, built: (Ticket & { id: string; tracked: boolean })[]): Promise<unknown> {
+async function runTool(
+  name: string,
+  input: Input,
+  userId: string,
+  built: (Ticket & { id: string; tracked: boolean })[],
+  book: Sportsbook | null = null,
+): Promise<unknown> {
   const sport = parseSport(input.sport);
   if (name === 'get_challenge') {
     const s = await getChallengeState(30);
@@ -175,8 +183,11 @@ async function runTool(name: string, input: Input, userId: string, built: (Ticke
         legs: (t.legs ?? []).map((l) => ({ pick: l.selection, price: l.price, model: Math.round(Number(l.model_prob) * 100), result: l.result, reasons: l.reasons, changes: l.flags })),
       }));
   }
-  const { legs: pool, slateDate } = await getPool(sport);
-  if (!pool.length) return { error: `No ${SPORT_LABEL[sport]} lines analysed yet today.` };
+  const { legs: all, slateDate } = await getPool(sport);
+  if (!all.length) return { error: `No ${SPORT_LABEL[sport]} lines analysed yet today.` };
+  // Only lines the member's app carries, at its prices.
+  const pool = poolAtBook(all, book);
+  if (!pool.length) return { error: `None of today's ${SPORT_LABEL[sport]} lines are on ${book?.name} yet.` };
   const req = toRequest(input);
   if (name === 'search_lines') {
     const sorted = filterPool(pool, req)
@@ -246,7 +257,7 @@ How to help:
 - Keep replies short and mobile-friendly: lead with the answer, then a few bullets.`;
 }
 
-export async function chat(history: ChatMessage[], userId: string, context?: string): Promise<AssistantReply> {
+export async function chat(history: ChatMessage[], userId: string, context?: string, book: Sportsbook | null = null): Promise<AssistantReply> {
   if (!process.env.ANTHROPIC_API_KEY) return { text: 'The assistant is not configured yet (ANTHROPIC_API_KEY missing).', tickets: [] };
   const built: (Ticket & { id: string; tracked: boolean })[] = [];
   const messages: Message[] = history
@@ -256,7 +267,7 @@ export async function chat(history: ChatMessage[], userId: string, context?: str
   for (let turn = 0; turn < 8; turn++) {
     const res = await claude({
       max_tokens: 1800,
-      system: systemPrompt() + screenNote(context),
+      system: systemPrompt() + screenNote(context) + (book ? `\n\nThis member bets on ${book.name}: every line the tools return is on ${book.name} at its price.` : ''),
       tools: TOOLS,
       messages,
     });
@@ -273,7 +284,7 @@ export async function chat(history: ChatMessage[], userId: string, context?: str
       const use = block as { id: string; name: string; input: Input };
       let content: string;
       try {
-        content = JSON.stringify(await runTool(use.name, use.input, userId, built));
+        content = JSON.stringify(await runTool(use.name, use.input, userId, built, book));
       } catch (e) {
         content = JSON.stringify({ error: e instanceof Error ? e.message : String(e) });
       }

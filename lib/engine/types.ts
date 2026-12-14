@@ -133,6 +133,8 @@ export interface CandidateLeg {
   book: string;
   /** How many sportsbooks offer this exact line (more = easier to find on whatever app someone uses). */
   books?: number;
+  /** This line's price at every book that offers it (Odds API bookmaker key -> American price). */
+  odds?: Record<string, number>;
   impliedProb: number;
   fairProb?: number; // de-vigged when both sides are offered
   modelProb: number;

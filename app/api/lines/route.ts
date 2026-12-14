@@ -4,6 +4,8 @@ import { getPool } from '@/lib/db';
 import { filterPool, ladderFor, streakBoard, type CustomRequest, type StreakSort } from '@/lib/engine/tiers';
 import { legFromCandidate } from '@/lib/view';
 import { parseSport } from '@/lib/engine/types';
+import { bookByKey } from '@/lib/books';
+import { poolAtBook } from '@/lib/engine/books';
 
 export const dynamic = 'force-dynamic';
 
@@ -20,8 +22,11 @@ export async function GET(req: Request) {
   } catch {
     filters = {};
   }
-  const { legs: pool, slateDate, generatedAt } = await getPool(sport);
-  const meta = { slateDate, generatedAt, total: pool.length };
+  const { legs: all, slateDate, generatedAt } = await getPool(sport);
+  // Only lines the member's app carries, at its prices.
+  const book = bookByKey(viewer.profile.sportsbook);
+  const pool = poolAtBook(all, book);
+  const meta = { slateDate, generatedAt, total: pool.length, book: book?.name ?? null };
 
   if (mode === 'ladder') {
     const subject = url.searchParams.get('subject') ?? '';

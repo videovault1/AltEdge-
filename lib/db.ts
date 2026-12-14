@@ -2,6 +2,8 @@
 import { createHash } from 'node:crypto';
 import { SPORTS, type CandidateLeg, type SlateSport, type Sport, type Ticket, type TicketStyle, type Tier } from './engine/types';
 import { supabaseAdmin } from './supabase/server';
+import type { BookOption } from './books';
+import { bookOptions } from './engine/books';
 import { etDate } from './time';
 
 export interface LegRow {
@@ -39,12 +41,15 @@ export interface LegRow {
   flags: string[];
   result: 'pending' | 'won' | 'lost' | 'push' | 'void';
   actual: number | null;
+  /** Per app (our sportsbook key): this line's price there, or that app's closest line. */
+  book_odds?: Record<string, BookOption> | null;
 }
 
 export interface TicketRow {
   id: string;
-  source: 'official' | 'tailored';
+  source: 'official' | 'tailored' | 'challenge' | 'challenge_mine';
   origin: string | null;
+  run_id?: string | null;
   user_id: string | null;
   slate_date: string;
   sport: SlateSport;
@@ -67,8 +72,10 @@ export interface TicketRow {
   legs?: LegRow[];
 }
 
-function legToRow(l: CandidateLeg, ticketId: string, position: number) {
+/** `pool`: the day's lines, to find each app's closest line when it doesn't carry this one. */
+function legToRow(l: CandidateLeg, ticketId: string, position: number, pool: CandidateLeg[] = []) {
   return {
+    book_odds: bookOptions(l, pool),
     ticket_id: ticketId,
     position,
     sport: l.sport,
@@ -144,6 +151,8 @@ export async function saveSlate(
   summaries: Map<string, string>,
   notes: string[],
   events: number,
+  /** Full (untrimmed) lines for each app's closest-line options; defaults to the stored pool. */
+  optionsPool?: CandidateLeg[],
 ): Promise<{ saved: number; kept: boolean; poolError?: string }> {
   const sb = supabaseAdmin();
   // The tickets matter most: a pool save problem is reported, never allowed to block them.
@@ -181,7 +190,7 @@ export async function saveSlate(
       .select('id')
       .single();
     if (error || !row) throw new Error(`ticket insert failed: ${errText(error)}`);
-    const { error: legErr } = await sb.from('legs').insert(t.legs.map((l, i) => legToRow(l, row.id, i)));
+    const { error: legErr } = await sb.from('legs').insert(t.legs.map((l, i) => legToRow(l, row.id, i, optionsPool ?? pool)));
     if (legErr) throw new Error(`leg insert failed: ${errText(legErr)}`);
     saved++;
   }
@@ -321,7 +330,13 @@ export async function getSlateMeta(sport: SlateSport): Promise<{ slateDate: stri
  * Saves the day's Challenge pick. A posted pick stays put (people may have bet it) unless `replace` is set
  * (an admin re-run), and never once one of its games has started.
  */
-export async function saveChallenge(slateDate: string, t: Ticket, summary?: string, replace = false): Promise<{ saved: boolean; kept: boolean }> {
+export async function saveChallenge(
+  slateDate: string,
+  t: Ticket,
+  summary?: string,
+  replace = false,
+  pool: CandidateLeg[] = [],
+): Promise<{ saved: boolean; kept: boolean }> {
   const sb = supabaseAdmin();
   const { data: existing } = await sb
     .from('tickets')
@@ -339,7 +354,7 @@ export async function saveChallenge(slateDate: string, t: Ticket, summary?: stri
     .select('id')
     .single();
   if (error || !row) throw new Error(`challenge insert failed: ${errText(error)}`);
-  const { error: legErr } = await sb.from('legs').insert(t.legs.map((l, i) => legToRow(l, row.id, i)));
+  const { error: legErr } = await sb.from('legs').insert(t.legs.map((l, i) => legToRow(l, row.id, i, pool)));
   if (legErr) throw new Error(`challenge legs insert failed: ${errText(legErr)}`);
   return { saved: true, kept: false };
 }
@@ -529,4 +544,114 @@ export async function setState(key: string, value: unknown) {
 export async function getState<T>(key: string): Promise<T | null> {
   const { data } = await supabaseAdmin().from('app_state').select('value').eq('key', key).maybeSingle();
   return (data?.value as T) ?? null;
+}
+
+// ---------- members' own Challenge runs ----------
+
+export interface ChallengeRunRow {
+  id: string;
+  user_id: string;
+  mode: 'daily' | 'custom';
+  stake: number;
+  started_on: string;
+  ended: boolean;
+  created_at: string;
+}
+
+/** The member's current run (the latest one they haven't restarted), won, lost or still going. */
+export async function getOpenRun(userId: string): Promise<ChallengeRunRow | null> {
+  const { data } = await supabaseAdmin()
+    .from('challenge_runs')
+    .select('*')
+    .eq('user_id', userId)
+    .eq('ended', false)
+    .order('created_at', { ascending: false })
+    .limit(1)
+    .maybeSingle<ChallengeRunRow>();
+  return data ? { ...data, stake: Number(data.stake) } : null;
+}
+
+/** Past runs, newest first. */
+export async function getRuns(userId: string, limit = 20): Promise<ChallengeRunRow[]> {
+  const { data } = await supabaseAdmin()
+    .from('challenge_runs')
+    .select('*')
+    .eq('user_id', userId)
+    .order('created_at', { ascending: false })
+    .limit(limit);
+  return ((data ?? []) as ChallengeRunRow[]).map((r) => ({ ...r, stake: Number(r.stake) }));
+}
+
+/** Starts a run (closing any open one: a lost run stays on screen until the member starts again). */
+export async function startRun(userId: string, mode: 'daily' | 'custom', stake: number, startedOn: string): Promise<ChallengeRunRow> {
+  const sb = supabaseAdmin();
+  await sb.from('challenge_runs').update({ ended: true, ended_at: new Date().toISOString() }).eq('user_id', userId).eq('ended', false);
+  const { data, error } = await sb
+    .from('challenge_runs')
+    .insert({ user_id: userId, mode, stake, started_on: startedOn })
+    .select('*')
+    .single<ChallengeRunRow>();
+  if (error || !data) throw new Error(`could not start the run: ${errText(error)}`);
+  return { ...data, stake: Number(data.stake) };
+}
+
+/** The member's own Challenge picks for one run, newest first. */
+export async function getMyChallengeTickets(userId: string, runId: string): Promise<TicketRow[]> {
+  const { data } = await supabaseAdmin()
+    .from('tickets')
+    .select('*, legs(*)')
+    .eq('source', 'challenge_mine')
+    .eq('user_id', userId)
+    .eq('run_id', runId)
+    .order('slate_date', { ascending: false })
+    .limit(400);
+  return sortLegs((data ?? []) as TicketRow[]);
+}
+
+/** The member's own pick for a day (any run). */
+export async function getMyChallengeTicket(userId: string, slateDate: string): Promise<TicketRow | null> {
+  const { data } = await supabaseAdmin()
+    .from('tickets')
+    .select('*, legs(*)')
+    .eq('source', 'challenge_mine')
+    .eq('user_id', userId)
+    .eq('slate_date', slateDate)
+    .maybeSingle();
+  return data ? sortLegs([data as TicketRow])[0] : null;
+}
+
+/** Saves (or swaps, before any of its games start) the member's own pick for the day. */
+export async function saveMyChallenge(
+  userId: string,
+  runId: string,
+  slateDate: string,
+  t: Ticket,
+  pool: CandidateLeg[],
+): Promise<{ id: string } | { error: string }> {
+  const sb = supabaseAdmin();
+  const existing = await getMyChallengeTicket(userId, slateDate);
+  if (existing) {
+    if ((existing.legs ?? []).some((l) => new Date(l.commence_time).getTime() <= Date.now())) {
+      return { error: "Today's pick is locked: one of its games has started." };
+    }
+    await sb.from('tickets').delete().eq('id', existing.id);
+  }
+  const { data: row, error } = await sb
+    .from('tickets')
+    .insert({ source: 'challenge_mine', origin: 'builder', user_id: userId, run_id: runId, slate_date: slateDate, tracked: true, ...ticketFields(t) })
+    .select('id')
+    .single();
+  if (error || !row) return { error: `Could not save it: ${errText(error)}` };
+  const { error: legErr } = await sb.from('legs').insert(t.legs.map((l, i) => legToRow(l, row.id, i, pool)));
+  if (legErr) {
+    await sb.from('tickets').delete().eq('id', row.id);
+    return { error: `Could not save it: ${errText(legErr)}` };
+  }
+  return { id: row.id as string };
+}
+
+/** The member's sportsbook app (null = best price anywhere). */
+export async function setSportsbook(userId: string, book: string | null): Promise<void> {
+  const { error } = await supabaseAdmin().from('profiles').update({ sportsbook: book }).eq('id', userId);
+  if (error) throw new Error(errText(error));
 }

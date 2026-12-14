@@ -1,7 +1,8 @@
 'use client';
 import { useState } from 'react';
 import { TIERS, isSameGame } from '@/lib/engine/tiers';
-import { fmtOdds, fmtPct, notStarted, STYLE_LABEL, type LegView, type TicketView } from '@/lib/view';
+import { fmtOdds, fmtPct, notStarted, STYLE_LABEL, ticketAtBook, type LegView, type TicketView } from '@/lib/view';
+import type { Sportsbook } from '@/lib/books';
 import { formatGameTime } from '@/lib/time';
 import { liveFor, useLiveGames, type LiveLeg } from './live';
 
@@ -17,7 +18,22 @@ function Chevron({ up }: { up?: boolean }) {
  * One ticket: title row, an odds / hit chance / payout strip, then the legs as a compact table.
  * `collapsible` tickets show only the title row until tapped (used for second tickets and history lists).
  */
-export function TicketCard({ t, title, collapsible = false, defaultOpen = true }: { t: TicketView; title?: string; collapsible?: boolean; defaultOpen?: boolean }) {
+export function TicketCard({
+  t: posted,
+  title,
+  collapsible = false,
+  defaultOpen = true,
+  book,
+}: {
+  t: TicketView;
+  title?: string;
+  collapsible?: boolean;
+  defaultOpen?: boolean;
+  /** The member's app: show the ticket with its lines and prices. */
+  book?: Sportsbook | null;
+}) {
+  const atBook = ticketAtBook(posted, book);
+  const t = atBook.ticket;
   const [open, setOpen] = useState(!collapsible || defaultOpen);
   // Builds start as drafts; the member taps Track (or posts it) to put it on their record.
   const [tracked, setTracked] = useState(!!t.tracked);
@@ -86,6 +102,17 @@ export function TicketCard({ t, title, collapsible = false, defaultOpen = true }
             </div>
           </div>
           {t.summary && <p className="t-note">{t.summary}</p>}
+          {book && atBook.priced && (
+            <p className="t-note muted">
+              Odds on {book.name}
+              {atBook.swapped ? ` · ${atBook.swapped} leg${atBook.swapped === 1 ? ' uses its' : 's use its'} closest line` : ''}
+            </p>
+          )}
+          {book && atBook.missing > 0 && (
+            <p className="t-note warn-note">
+              {atBook.missing} leg{atBook.missing === 1 ? " isn't" : "s aren't"} on {book.name} today. Odds shown are the best price at other apps.
+            </p>
+          )}
           {sgp && (
             <p className="t-note muted">Same-game parlay: your book&apos;s SGP payout will usually be lower than shown. Build it in its SGP tab to see the real price.</p>
           )}
@@ -218,6 +245,8 @@ export function Leg({ l, action, live }: { l: LegView; action?: LegAction; live?
           <span className="leg-meta">
             {l.matchup} · {formatGameTime(l.commenceTime)} · {where} · <span className={l.lineType === 'alt' ? 'alt' : 'main'}>{l.lineType === 'alt' ? 'ALT' : 'MAIN'}</span>
           </span>
+          {l.swappedFrom && <span className="leg-swap">{l.book}&apos;s closest line · pick was {l.swappedFrom}</span>}
+          {l.missingAt && <span className="leg-swap warn">Not on {l.missingAt} today</span>}
           {live && (
             <span className={`live live-${live.state}`}>
               <span className="live-bar" aria-hidden>
