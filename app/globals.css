@@ -407,3 +407,10 @@ a.rec-link.on { box-shadow: inset 0 0 0 1.5px var(--accent); }
 .streak-lengths { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .tabs button.hot-tab { color: var(--warn); font-weight: 800; }
 .tabs button.hot-tab.on { border-bottom-color: var(--warn); }
+
+/* Daily Challenge, folded to one line on the home screen */
+.ch-mini { padding-top: 12px; padding-bottom: 12px; }
+.ch-mini-text { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 4px; min-width: 0; }
+.ch-mini-status { color: var(--accent); font-weight: 700; font-size: 14px; }
+.ch-mini-status.lost { color: var(--bad); }
+.ch-mini-pick { flex-basis: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

@@ -10,6 +10,7 @@ import { TicketCard } from './TicketCard';
 
 const money = (n: number) => `$${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const STAKE_KEY = 'altedge:challenge-stake';
+const OPEN_KEY = 'altedge:challenge-open';
 
 type Day = Pick<ChallengeDay, 'date' | 'status'> & { picks?: string };
 
@@ -55,8 +56,62 @@ export function ChallengeCard({
 }) {
   const recent = tally.days.slice(0, 14).reverse();
   const p = tally.avgProb;
+  // On the home screen it starts as one line; tap to open (remembered on this device).
+  const [open, setOpen] = useState(full);
+  useEffect(() => {
+    if (full) return;
+    try {
+      if (localStorage.getItem(OPEN_KEY) === '1') setOpen(true);
+    } catch {}
+  }, [full]);
+  function toggle() {
+    setOpen(!open);
+    try {
+      localStorage.setItem(OPEN_KEY, open ? '0' : '1');
+    } catch {}
+  }
+
+  if (!open) {
+    const status = !mine
+      ? 'Start now'
+      : mine.run.status === 'lost'
+        ? 'Run over'
+        : `${mine.run.streak} straight · ${money(mine.stake * mine.run.multiplier)}`;
+    const pick = today ? `${today.legs.map((l) => l.selection).join(' + ')} (${today.americanOdds > 0 ? '+' : ''}${today.americanOdds})` : 'posts ~12:40 PM ET';
+    return (
+      <section className="card challenge ch-mini" aria-label="Daily Challenge" id="challenge">
+        <button type="button" className="sl-toggle" onClick={toggle} aria-expanded={false}>
+          <span className="sl-flame" aria-hidden>
+            🏆
+          </span>
+          <span className="grow ch-mini-text">
+            <strong>Daily Challenge</strong>
+            <span className={`ch-mini-status ${mine?.run.status === 'lost' ? 'lost' : ''}`}> · {status}</span>
+            <span className="muted small ch-mini-pick">Today: {pick}</span>
+          </span>
+          <span className="sl-chev" aria-hidden>
+            ▾
+          </span>
+        </button>
+      </section>
+    );
+  }
+
   return (
     <section className="card challenge stack tight" aria-label="Daily Challenge" id="challenge">
+      {!full && (
+        <button type="button" className="sl-toggle" onClick={toggle} aria-expanded>
+          <span className="sl-flame" aria-hidden>
+            🏆
+          </span>
+          <span className="grow">
+            <strong>Daily Challenge</strong>
+          </span>
+          <span className="sl-chev" aria-hidden>
+            ▴
+          </span>
+        </button>
+      )}
       <div className="row between wrap">
         <div>
           <div className="eyebrow">Daily Challenge</div>
