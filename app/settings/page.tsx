@@ -4,6 +4,8 @@ import { refreshSubscription } from '@/lib/stripe';
 import { HELPLINE, PLANS, SUPPORT_EMAIL, type PlanKey } from '@/lib/config';
 import { ProfileForm } from '@/components/ProfileForm';
 import { BookPicker } from '@/components/BookPicker';
+import { ReferralCard } from '@/components/ReferralCard';
+import { getReferralSummary } from '@/lib/referrals';
 import { signOut } from '../actions';
 
 export const dynamic = 'force-dynamic';
@@ -19,6 +21,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   const p = v.profile;
   const renew = p.sub_period_end ? new Date(p.sub_period_end).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : null;
   const plan = p.sub_plan && p.sub_plan in PLANS ? PLANS[p.sub_plan as PlanKey] : null;
+  const referral = await getReferralSummary(v.userId).catch(() => null);
 
   return (
     <div className="stack">
@@ -28,6 +31,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
 
       <ProfileForm initial={{ handle: p.handle, displayName: p.display_name ?? '', bio: p.bio ?? '', avatarUrl: p.avatar_url }} />
       <Link href={`/u/${p.handle}`}>View my public profile</Link>
+      {referral && <ReferralCard r={referral} />}
 
       <div className="card stack tight">
         <BookPicker value={p.sportsbook ?? null} />

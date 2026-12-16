@@ -1,6 +1,6 @@
 'use client';
 import Link from 'next/link';
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { supabaseBrowser } from '@/lib/supabase/browser';
 import { PLANS, SUPPORT_EMAIL, TERMS_VERSION, TRIAL_HOURS } from '@/lib/config';
@@ -15,6 +15,14 @@ export default function LoginPage() {
   const [terms, setTerms] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Referral link code (altedgepicks.com/r/<code>): from the link or the cookie it set, sent with the new account.
+  const [ref, setRef] = useState<string | null>(null);
+  useEffect(() => {
+    const fromUrl = new URLSearchParams(window.location.search).get('ref');
+    const fromCookie = document.cookie.match(/(?:^|; )altedge_ref=([^;]+)/)?.[1];
+    const code = (fromUrl ?? (fromCookie ? decodeURIComponent(fromCookie) : '')).trim().toLowerCase();
+    if (/^[a-z0-9_]{2,30}$/.test(code)) setRef(code);
+  }, []);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -35,7 +43,7 @@ export default function LoginPage() {
         password,
         options: {
           emailRedirectTo: `${window.location.origin}/auth/callback`,
-          data: { handle, display_name: handle, terms_version: TERMS_VERSION, age_confirmed: 'true' },
+          data: { handle, display_name: handle, terms_version: TERMS_VERSION, age_confirmed: 'true', ...(ref ? { ref } : {}) },
         },
       });
       if (error) setMsg(error.message);
@@ -69,6 +77,7 @@ export default function LoginPage() {
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img src="/brand/logo.webp" alt="AltEdge" className="hero-logo" />
       <h1>{mode === 'in' ? 'Sign in' : `Start your ${TRIAL_HOURS}-hour free trial`}</h1>
+      {ref && mode === 'up' && <p className="tracked small">Invited by @{ref}</p>}
       <p className="muted">
         {mode === 'in' ? 'Welcome back.' : 'No card needed. Daily NBA, NFL and NHL picks in 4 risk tiers, mixed-sport parlays, a pick builder, streak board and AI assistant.'}
       </p>

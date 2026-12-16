@@ -1,6 +1,7 @@
 'use server';
 import { revalidatePath } from 'next/cache';
 import { requireAdmin } from '@/lib/auth';
+import { markReferralsPaidOut } from '@/lib/referrals';
 import { supabaseAdmin } from '@/lib/supabase/server';
 import { generateSlate } from '@/lib/pipeline/generate';
 import { generateMix } from '@/lib/pipeline/mix';
@@ -88,5 +89,13 @@ export async function runStripeSetup() {
   } catch (e) {
     await setState(`stripe_setup_${stripeMode()}`, { at: new Date().toISOString(), errors: [errText(e)] });
   }
+  revalidatePath('/admin');
+}
+
+/** The referrer has been paid everything they're owed. */
+export async function referralsPaidOut(formData: FormData) {
+  await requireAdmin();
+  const id = String(formData.get('id') ?? '');
+  if (id) await markReferralsPaidOut(id);
   revalidatePath('/admin');
 }

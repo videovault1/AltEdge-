@@ -1,6 +1,7 @@
 // Stripe over plain fetch (no SDK): checkout, customer portal, webhook verification, subscription sync.
 import type { PlanKey } from './config';
 import { supabaseAdmin } from './supabase/server';
+import { creditReferral } from './referrals';
 import { encode } from './stripe-core';
 import { getState, setState } from './db';
 
@@ -203,6 +204,11 @@ export async function syncSubscription(sub: StripeSubscription, userIdHint?: str
     await sb.from('profiles').update(fields).eq('id', userId);
   } else {
     await sb.from('profiles').update(fields).eq('stripe_customer_id', sub.customer);
+  }
+  // A referred member's first paid subscription: their referrer is owed the payout.
+  if (sub.status === 'active') {
+    const id = userId ?? (await sb.from('profiles').select('id').eq('stripe_customer_id', sub.customer).maybeSingle()).data?.id;
+    if (id) await creditReferral(id).catch((e) => console.error('referral credit', e));
   }
 }
 

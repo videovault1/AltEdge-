@@ -6,6 +6,8 @@ import { toCard } from '@/lib/postview';
 import { Avatar } from '@/components/Avatar';
 import { FollowButton } from '@/components/FollowButton';
 import { PostCard } from '@/components/PostCard';
+import { ReferralCard } from '@/components/ReferralCard';
+import { getReferralSummary } from '@/lib/referrals';
 
 export const dynamic = 'force-dynamic';
 
@@ -16,6 +18,8 @@ export default async function ProfilePage({ params }: { params: Promise<{ handle
   if (!page) notFound();
   const { profile, record } = page;
   const settled = record.won + record.lost;
+  // Only the owner sees their referral link and earnings.
+  const referral = page.isMe ? await getReferralSummary(v.userId).catch(() => null) : null;
   return (
     <div className="stack">
       <div className="card stack tight">
@@ -46,6 +50,7 @@ export default async function ProfilePage({ params }: { params: Promise<{ handle
           )}
         </div>
       </div>
+      {referral && <ReferralCard r={referral} />}
       {page.posts.length === 0 ? (
         <div className="empty">No posted picks yet.</div>
       ) : (

@@ -1,7 +1,8 @@
 import { accessOf, adminEmails, requireAdmin, trialLabel, type Profile } from '@/lib/auth';
 import { getState } from '@/lib/db';
 import { supabaseAdmin } from '@/lib/supabase/server';
-import { addAllowlist, removeAllowlist, runGenerate, runGrade, runStripeSetup, setAccess } from './actions';
+import { addAllowlist, referralsPaidOut, removeAllowlist, runGenerate, runGrade, runStripeSetup, setAccess } from './actions';
+import { getReferrersForAdmin } from '@/lib/referrals';
 import { stripeMode } from '@/lib/stripe';
 
 export const dynamic = 'force-dynamic';
@@ -64,6 +65,8 @@ export default async function AdminPage() {
     getState<{ at?: string; mode?: string; prices?: Record<string, string>; webhook?: string; errors?: string[] }>(`stripe_setup_${mode}`),
   ]);
 
+  const referrers = await getReferrersForAdmin().catch(() => []);
+
   return (
     <div className="stack">
       <h2>Members</h2>
@@ -101,6 +104,30 @@ export default async function AdminPage() {
           </div>
         ))}
       </div>
+
+      {referrers.map(({ userId, handle, summary: r }) => (
+        <div key={userId} className="card stack tight">
+          <strong>Referrals · @{handle}</strong>
+          <span className="small">
+            Owed <strong>${(r.owedCents / 100).toFixed(2)}</strong> · {r.paid} paid · {r.started} started · {r.clicks} link opens
+            {r.paidOutCents ? ` · $${(r.paidOutCents / 100).toFixed(2)} paid out` : ''}
+          </span>
+          {r.rows.slice(0, 20).map((x, i) => (
+            <div key={`${x.handle}-${i}`} className="row between small">
+              <span>
+                @{x.handle} <span className="muted">· {when(x.joined)}</span>
+              </span>
+              <span className="muted">{x.status === 'paid' ? (x.paidOutAt ? 'paid · paid out' : `paid · $${(x.amountCents / 100).toFixed(2)} owed`) : x.status}</span>
+            </div>
+          ))}
+          {r.owedCents > 0 && (
+            <form action={referralsPaidOut}>
+              <input type="hidden" name="id" value={userId} />
+              <button className="btn small primary">Mark ${(r.owedCents / 100).toFixed(2)} paid out</button>
+            </form>
+          )}
+        </div>
+      ))}
 
       {members.map(({ p, kind, trialMsLeft }) => (
         <div key={p.id} className="user-row">
