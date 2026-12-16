@@ -244,7 +244,7 @@ async function main() {
   assert.ok(!ctx.contexts.has(subjectKey('player', 'Aaron Gordon', 'rebounds')), 'OUT player gets no legs');
   assert.ok(!ctx.contexts.has(subjectKey('player', 'Unknown Guy', 'points')));
   assert.ok(ctx.gameNotes.some((n) => n.includes('Aaron Gordon OUT')), 'key absence detected');
-  assert.ok((jok.adjNotes ?? []).some((n) => n.includes('Usage bump')), 'teammate-out usage bump');
+  assert.ok((jok.adjNotes ?? []).some((n) => n.includes('More shots to go around')), 'teammate-out usage bump');
   assert.ok((ctx.contexts.get(subjectKey('team', 'Denver Nuggets', 'team_points'))!.projectionAdj ?? 0) < 0, 'team total adjusted down');
 
   const legs = buildCandidates({
@@ -266,7 +266,7 @@ async function main() {
   const main = legs.find((l) => l.selection === 'Nuggets/Clippers Over 228.5')!;
   assert.equal(main.lineType, 'main');
   assert.equal(legs.find((l) => l.selection === 'Nikola Jokic Over 34.5 points')!.mainLine, 28.5);
-  assert.ok(legs.find((l) => l.subjectName === 'Nikola Jokic')!.flags.some((f) => f.includes('Usage bump')));
+  assert.ok(legs.find((l) => l.subjectName === 'Nikola Jokic')!.flags.some((f) => f.includes('More shots to go around')));
   const gameLeg = legs.find((l) => l.subjectType === 'game')!;
   assert.ok(gameLeg.h2h.games >= 8, 'head-to-head games found');
 
