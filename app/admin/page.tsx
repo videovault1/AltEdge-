@@ -115,7 +115,7 @@ export default async function AdminPage() {
           {r.rows.slice(0, 20).map((x, i) => (
             <div key={`${x.handle}-${i}`} className="row between small">
               <span>
-                @{x.handle} <span className="muted">· {when(x.joined)}</span>
+                @{x.handle} <span className="muted">· {when(x.joined)}{x.channel ? ` · via ${x.channel}` : ''}</span>
               </span>
               <span className="muted">{x.status === 'paid' ? (x.paidOutAt ? 'paid · paid out' : `paid · $${(x.amountCents / 100).toFixed(2)} owed`) : x.status}</span>
             </div>

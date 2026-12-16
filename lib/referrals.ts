@@ -1,11 +1,16 @@
-// Referral link: only accounts in `referrers` have one. Sign-ups through it are credited by a database trigger
-// (code in the sign-up metadata); the first time a referred member's subscription goes active, the referrer
-// is owed their payout ($5). Server only.
+// Referral links: only accounts in `referrers` have them, one issued link per way they send it (text, Messenger,
+// email, copied link). Only a sign-up that came through one of those links is credited (a database trigger checks
+// the link's token from the sign-up), so every credit is proven to be from a link the referrer sent. The first
+// time a referred member's subscription goes active, the referrer is owed their payout ($5). Server only.
 import { supabaseAdmin } from './supabase/server';
 
 export const REF_COOKIE = 'altedge_ref';
 
+export type InviteChannel = 'text' | 'messenger' | 'email' | 'link';
+const CHANNELS: InviteChannel[] = ['text', 'messenger', 'email', 'link'];
+
 export interface ReferralRow {
+  channel: InviteChannel | null;
   handle: string;
   joined: string;
   status: 'started' | 'paid' | 'void';
@@ -16,6 +21,10 @@ export interface ReferralRow {
 
 export interface ReferralSummary {
   code: string;
+  /** The referrer's issued link tokens, one per way of sending. */
+  links: Record<InviteChannel, string>;
+  /** Opens per way of sending. */
+  opens: Record<InviteChannel, number>;
   clicks: number;
   payoutCents: number;
   started: number;
@@ -25,9 +34,9 @@ export interface ReferralSummary {
   rows: ReferralRow[];
 }
 
-/** Counts a click and says whether the code is a live referral link. */
+/** Counts a click and says whether the token is a live link issued by a referrer. */
 export async function checkReferralCode(code: string): Promise<boolean> {
-  if (!/^[a-z0-9_]{2,30}$/.test(code)) return false;
+  if (!/^[a-z0-9]{6,20}$/.test(code)) return false;
   const { data } = await supabaseAdmin().rpc('count_referral_click', { ref_code: code });
   return data === true;
 }
@@ -37,13 +46,25 @@ export async function getReferralSummary(userId: string): Promise<ReferralSummar
   const sb = supabaseAdmin();
   const { data: r } = await sb.from('referrers').select('code, clicks, payout_cents, active').eq('user_id', userId).maybeSingle();
   if (!r || !r.active) return null;
+  let { data: invites } = await sb.from('referral_invites').select('token, channel, clicks').eq('referrer_id', userId);
+  if ((invites ?? []).length < CHANNELS.length) {
+    await sb.from('referral_invites').upsert(
+      CHANNELS.map((channel) => ({ referrer_id: userId, channel })),
+      { onConflict: 'referrer_id,channel', ignoreDuplicates: true },
+    );
+    ({ data: invites } = await sb.from('referral_invites').select('token, channel, clicks').eq('referrer_id', userId));
+  }
+  const inv = (invites ?? []) as { token: string; channel: InviteChannel; clicks: number }[];
+  const links = Object.fromEntries(inv.map((i) => [i.channel, i.token])) as Record<InviteChannel, string>;
+  const opens = Object.fromEntries(CHANNELS.map((c) => [c, inv.find((i) => i.channel === c)?.clicks ?? 0])) as Record<InviteChannel, number>;
   const { data } = await sb
     .from('referrals')
-    .select('status, amount_cents, created_at, paid_at, paid_out_at, referred:profiles!referrals_referred_id_fkey(handle)')
+    .select('channel, status, amount_cents, created_at, paid_at, paid_out_at, referred:profiles!referrals_referred_id_fkey(handle)')
     .eq('referrer_id', userId)
     .order('created_at', { ascending: false })
     .limit(500);
   const rows: ReferralRow[] = ((data ?? []) as unknown as {
+    channel: InviteChannel | null;
     status: ReferralRow['status'];
     amount_cents: number;
     created_at: string;
@@ -51,6 +72,7 @@ export async function getReferralSummary(userId: string): Promise<ReferralSummar
     paid_out_at: string | null;
     referred: { handle: string } | null;
   }[]).map((x) => ({
+    channel: x.channel,
     handle: x.referred?.handle ?? 'member',
     joined: x.created_at,
     status: x.status,
@@ -61,6 +83,8 @@ export async function getReferralSummary(userId: string): Promise<ReferralSummar
   const paidRows = rows.filter((x) => x.status === 'paid');
   return {
     code: r.code,
+    links,
+    opens,
     clicks: r.clicks,
     payoutCents: r.payout_cents,
     started: rows.filter((x) => x.status === 'started').length,

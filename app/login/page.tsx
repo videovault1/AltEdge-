@@ -21,7 +21,7 @@ export default function LoginPage() {
     const fromUrl = new URLSearchParams(window.location.search).get('ref');
     const fromCookie = document.cookie.match(/(?:^|; )altedge_ref=([^;]+)/)?.[1];
     const code = (fromUrl ?? (fromCookie ? decodeURIComponent(fromCookie) : '')).trim().toLowerCase();
-    if (/^[a-z0-9_]{2,30}$/.test(code)) setRef(code);
+    if (/^[a-z0-9]{6,20}$/.test(code)) setRef(code);
   }, []);
 
   async function submit(e: FormEvent) {
@@ -77,7 +77,7 @@ export default function LoginPage() {
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img src="/brand/logo.webp" alt="AltEdge" className="hero-logo" />
       <h1>{mode === 'in' ? 'Sign in' : `Start your ${TRIAL_HOURS}-hour free trial`}</h1>
-      {ref && mode === 'up' && <p className="tracked small">Invited by @{ref}</p>}
+      {ref && mode === 'up' && <p className="tracked small">You were invited by a member. Your free trial starts when you sign up.</p>}
       <p className="muted">
         {mode === 'in' ? 'Welcome back.' : 'No card needed. Daily NBA, NFL and NHL picks in 4 risk tiers, mixed-sport parlays, a pick builder, streak board and AI assistant.'}
       </p>
