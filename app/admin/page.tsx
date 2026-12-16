@@ -52,6 +52,7 @@ export default async function AdminPage() {
   const count = (k: string) => members.filter((m) => m.kind === k).length;
   const monthly = members.filter((m) => m.kind === 'subscribed' && m.p.sub_plan === 'monthly').length;
   const yearly = members.filter((m) => m.kind === 'subscribed' && m.p.sub_plan === 'yearly').length;
+  const halfyear = members.filter((m) => m.kind === 'subscribed' && m.p.sub_plan === 'halfyear').length;
   const stripeKeySet = !!process.env.STRIPE_SECRET_KEY;
   const mode = stripeMode();
   const [nba, nfl, nhl, mix, mma, challenge, ladderNba, grade, stripeSetup] = await Promise.all([
@@ -76,7 +77,7 @@ export default async function AdminPage() {
           <div className="rec-label">Paying</div>
           <div className="rec-wl">{count('subscribed')}</div>
           <div className="rec-sub">
-            {monthly} monthly · {yearly} yearly · ~${(monthly * 9.99 + (yearly * 59.99) / 12).toFixed(0)}/mo
+            {monthly} monthly · {halfyear} 6-month · {yearly} yearly · ~${(monthly * 9.99 + (halfyear * 49.99) / 6 + (yearly * 79.99) / 12).toFixed(0)}/mo
           </div>
         </div>
         <div className="rec">
@@ -247,7 +248,7 @@ export default async function AdminPage() {
           {!stripeKeySet
             ? 'Add STRIPE_SECRET_KEY in Vercel, then tap Set up Stripe here.'
             : stripeSetup?.prices
-              ? `Ready ${when(stripeSetup.at)} · $9.99/month and $59.99/year plans · webhook ${stripeSetup.webhook} · customer portal on`
+              ? `Ready ${when(stripeSetup.at)} · $9.99/month, $49.99/6 months and $79.99/year plans · webhook ${stripeSetup.webhook} · customer portal on`
               : 'Not set up yet. One tap creates the two plans, the webhook and the cancel/update-card portal.'}
         </div>
         {stripeSetup?.errors?.length ? <pre className="errors">{stripeSetup.errors.join('\n')}</pre> : null}

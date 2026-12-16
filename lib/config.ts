@@ -13,8 +13,9 @@ export const TERMS_UPDATED = 'December 6, 2026';
 export const TRIAL_HOURS = 48;
 
 export const PLANS = {
-  monthly: { label: 'Monthly', price: '$9.99', per: 'month', note: 'Renews on the same day each month' },
-  yearly: { label: 'Yearly', price: '$59.99', per: 'year', note: 'About $5 a month. Renews on the same date each year' },
+  monthly: { label: 'Monthly', price: '$9.99', per: 'month', note: 'Up to 20 custom builds a day. Renews on the same day each month', unlimitedBuilds: false },
+  halfyear: { label: '6 months', price: '$49.99', per: '6 months', note: 'Unlimited custom builds. About $8.33 a month. Renews every 6 months', unlimitedBuilds: true },
+  yearly: { label: 'Yearly', price: '$79.99', per: 'year', note: 'Unlimited custom builds. About $6.67 a month. Renews on the same date each year', unlimitedBuilds: true },
 } as const;
 export type PlanKey = keyof typeof PLANS;
 

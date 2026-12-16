@@ -131,7 +131,7 @@ export default function LoginPage() {
       <section className="card stack tight small">
         <strong>Plans</strong>
         <div>
-          After the free trial: {PLANS.monthly.price}/{PLANS.monthly.per} or {PLANS.yearly.price}/{PLANS.yearly.per}. Renews automatically until you
+          After the free trial: {PLANS.monthly.price}/{PLANS.monthly.per}, {PLANS.halfyear.price} for 6 months or {PLANS.yearly.price}/{PLANS.yearly.per} (the 6-month and yearly plans include unlimited custom builds). Renews automatically until you
           cancel. Cancel any time in Settings and keep access to the end of the period you paid for. Payments are non-refundable except where the law
           requires.
         </div>

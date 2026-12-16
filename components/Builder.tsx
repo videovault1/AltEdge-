@@ -95,6 +95,9 @@ export function Builder({
 
   const [ticket, setTicket] = useState<TicketView | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  // Custom builds left in the 24-hour window (null = unlimited or not known yet); limitHit = show the upgrade link.
+  const [buildsLeft, setBuildsLeft] = useState<number | null>(null);
+  const [limitHit, setLimitHit] = useState(false);
   const [busy, setBusy] = useState(false);
   const [streaks, setStreaks] = useState<StreakRow[] | null>(null);
   const [ladder, setLadder] = useState<{ subject: string; stat: string; rows: LegView[] } | null>(null);
@@ -144,8 +147,15 @@ export function Builder({
         body: JSON.stringify({ sport, request: legIds ? { legs: legIds.length, legIds } : { ...filters, legs, sort } }),
       });
       const data = await res.json();
-      if (!res.ok) setErr(data.error ?? 'Something went wrong');
-      else {
+      if (!res.ok) {
+        setErr(data.error ?? 'Something went wrong');
+        if (data.limit) {
+          setLimitHit(true);
+          setBuildsLeft(0);
+        }
+      } else {
+        setLimitHit(false);
+        setBuildsLeft(typeof data.buildsLeft === 'number' ? data.buildsLeft : null);
         setTicket(data.ticket);
         if (data.short) setErr(`Only ${data.ticket.legs.length} legs matched. Loosen a filter for more.`);
         if (legIds) setSlip([]);
@@ -449,6 +459,17 @@ export function Builder({
       )}
 
       {err && <p className="notice">{err}</p>}
+      {limitHit && (
+        <a className="btn primary small" href="/subscribe">
+          Get unlimited builds
+        </a>
+      )}
+      {!limitHit && buildsLeft !== null && buildsLeft <= 5 && (
+        <p className="muted small">
+          {buildsLeft} custom build{buildsLeft === 1 ? '' : 's'} left in the next 24 hours.{' '}
+          <a href="/subscribe">Unlimited with the 6-month or yearly plan</a>
+        </p>
+      )}
       {ticket && <TicketCard t={ticket} title={`Your ${TIERS[ticket.tier].label} ticket`} />}
     </div>
   );

@@ -8,6 +8,8 @@ import { claude, textOf, type Block, type Message } from './claude';
 import { etDate, etWeek } from '../time';
 import { getChallengeState } from '../challenge';
 import type { Sportsbook } from '../books';
+import type { Viewer } from '../auth';
+import { buildQuota, limitMessage, recordBuild } from '../limits';
 import { poolAtBook } from '../engine/books';
 
 export interface ChatMessage {
@@ -153,6 +155,7 @@ async function runTool(
   userId: string,
   built: (Ticket & { id: string; tracked: boolean })[],
   book: Sportsbook | null = null,
+  viewer: Viewer | null = null,
 ): Promise<unknown> {
   const sport = parseSport(input.sport);
   if (name === 'get_challenge') {
@@ -212,9 +215,14 @@ async function runTool(
     return ladderFor(pool, String(input.subject), String(input.stat_key)).map(brief);
   }
   if (name === 'build_ticket') {
+    if (viewer) {
+      const quota = await buildQuota(viewer);
+      if (!quota.unlimited && quota.left <= 0) return { error: limitMessage(quota) };
+    }
     const t = buildCustomTicket(sport, pool, req);
     if (!t) return { error: 'No legs match those filters today. Loosen a filter (streak, odds range, line types).' };
     const { id, tracked } = await saveTailored(userId, t, 'assistant', req);
+    await recordBuild(userId, 'assistant').catch(() => null);
     built.push({ ...t, id, tracked });
     return { tracked, id, odds: t.americanOdds, modelHit: Math.round(t.modelProb * 1000) / 10, legs: t.legs.map(brief) };
   }
@@ -251,13 +259,20 @@ How to help:
 - Explain picks using the reasons and numbers the tools return. Model % is the engine's estimated hit chance; edge is model % minus the book's implied %.
 - Most people bet on one app and just want picks that win: lead with how likely a pick is to hit, sort by probability unless they ask for value or payout, and mention prices only as a side note (their app's price may differ a little from the best one shown).
 - When a user describes what they want (sport, stats, streaks, risk, number of legs), call build_ticket. It is not on their record until they tap Track this bet on the card; mention that briefly.
+- Custom builds are limited to 20 in any 24 hours, except on the 6-month ($49.99) and yearly ($79.99) plans. If build_ticket returns the limit message, pass it on plainly and point to Plans (/subscribe); don't keep retrying.
 - For questions the tools can't answer (a specific player-vs-player history, splits not in the data), use web_search; StatMuse is good for natural-language stat questions. Mention the source.
 - Use only numbers from tools or search results. Never invent stats, lines or odds.
 - Be honest about risk: parlays multiply the book's margin, long parlays usually lose, streaks end, and no pick is guaranteed. Never tell anyone to bet more than they can afford to lose. If someone seems to be chasing losses or in trouble, point them to the National Problem Gambling Helpline: call or text 1-800-MY-RESET (Florida: 888-ADMIT-IT).
 - Keep replies short and mobile-friendly: lead with the answer, then a few bullets.`;
 }
 
-export async function chat(history: ChatMessage[], userId: string, context?: string, book: Sportsbook | null = null): Promise<AssistantReply> {
+export async function chat(
+  history: ChatMessage[],
+  userId: string,
+  context?: string,
+  book: Sportsbook | null = null,
+  viewer: Viewer | null = null,
+): Promise<AssistantReply> {
   if (!process.env.ANTHROPIC_API_KEY) return { text: 'The assistant is not configured yet (ANTHROPIC_API_KEY missing).', tickets: [] };
   const built: (Ticket & { id: string; tracked: boolean })[] = [];
   const messages: Message[] = history
@@ -284,7 +299,7 @@ export async function chat(history: ChatMessage[], userId: string, context?: str
       const use = block as { id: string; name: string; input: Input };
       let content: string;
       try {
-        content = JSON.stringify(await runTool(use.name, use.input, userId, built, book));
+        content = JSON.stringify(await runTool(use.name, use.input, userId, built, book, viewer));
       } catch (e) {
         content = JSON.stringify({ error: e instanceof Error ? e.message : String(e) });
       }

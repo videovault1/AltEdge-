@@ -10,6 +10,14 @@ export interface Update {
 
 export const UPDATES: Update[] = [
   {
+    at: '2026-12-16T08:45:00Z',
+    title: 'Plans: unlimited builds on 6-month and yearly',
+    items: [
+      'Custom builds (Build, your slip and AI-built tickets) are now 20 in any 24 hours. Build shows how many you have left once you get close.',
+      'New 6-month plan ($49.99) and yearly ($79.99) come with unlimited builds. Monthly stays $9.99 with 20 a day. See Plans to switch.',
+    ],
+  },
+  {
     at: '2026-12-16T08:30:00Z',
     title: 'New: NBA Unders Ladder, and reasons in plain English',
     items: [

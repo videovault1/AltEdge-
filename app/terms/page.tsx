@@ -99,7 +99,14 @@ export default function TermsPage() {
             shorter months) until you cancel.
           </li>
           <li>
+            {PLANS.halfyear.label}: {PLANS.halfyear.price} charged on the day you subscribe, then automatically every 6 months until you cancel.
+          </li>
+          <li>
             {PLANS.yearly.label}: {PLANS.yearly.price} charged on the day you subscribe, then automatically on the same date each year until you cancel.
+          </li>
+          <li>
+            Custom builds (Build, your slip and AI-built tickets) are limited to 20 in any 24 hours during the trial, on the Monthly plan and with free
+            access. The 6-month and Yearly plans have no limit.
           </li>
           <li>
             Cancel anytime in Settings &gt; Manage billing. Cancelling stops future renewals; you keep access until the end of the period you already paid

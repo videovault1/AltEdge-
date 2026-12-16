@@ -31,10 +31,13 @@ export function stripeMode(): 'live' | 'test' {
 }
 
 // Prices are found by lookup key, so the app creates them itself; no price IDs to copy around.
-const LOOKUP: Record<PlanKey, string> = { monthly: 'altedge_monthly', yearly: 'altedge_yearly' };
-const PRICE_SPEC: Record<PlanKey, { cents: number; interval: 'month' | 'year' }> = {
-  monthly: { cents: 999, interval: 'month' },
-  yearly: { cents: 5999, interval: 'year' },
+// The yearly price moved from $59.99 to $79.99 (new lookup key); the old one still maps to 'yearly' for anyone on it.
+const LOOKUP: Record<PlanKey, string> = { monthly: 'altedge_monthly', halfyear: 'altedge_6month', yearly: 'altedge_yearly_7999' };
+const OLD_YEARLY = 'altedge_yearly';
+const PRICE_SPEC: Record<PlanKey, { cents: number; interval: 'month' | 'year'; count: number; nickname: string }> = {
+  monthly: { cents: 999, interval: 'month', count: 1, nickname: 'Monthly' },
+  halfyear: { cents: 4999, interval: 'month', count: 6, nickname: '6 months' },
+  yearly: { cents: 7999, interval: 'year', count: 1, nickname: 'Yearly' },
 };
 interface StripePrice {
   id: string;
@@ -65,10 +68,10 @@ export async function ensurePrices(): Promise<Record<PlanKey, string>> {
         product,
         currency: 'usd',
         unit_amount: spec.cents,
-        recurring: { interval: spec.interval },
+        recurring: { interval: spec.interval, interval_count: spec.count },
         lookup_key: LOOKUP[plan],
         transfer_lookup_key: true,
-        nickname: plan === 'monthly' ? 'Monthly' : 'Yearly',
+        nickname: spec.nickname,
       });
       ids[plan] = p.id;
     }
@@ -78,14 +81,15 @@ export async function ensurePrices(): Promise<Record<PlanKey, string>> {
 }
 
 export async function priceIdFor(plan: PlanKey): Promise<string> {
-  const env = plan === 'yearly' ? process.env.STRIPE_PRICE_YEARLY : process.env.STRIPE_PRICE_MONTHLY;
+  const env = plan === 'yearly' ? process.env.STRIPE_PRICE_YEARLY : plan === 'halfyear' ? process.env.STRIPE_PRICE_HALFYEAR : process.env.STRIPE_PRICE_MONTHLY;
   if (env) return env;
   return (await ensurePrices())[plan];
 }
 
 function planForPrice(price?: { id: string; lookup_key?: string | null }): PlanKey | null {
   if (!price) return null;
-  if (price.id === process.env.STRIPE_PRICE_YEARLY || price.lookup_key === LOOKUP.yearly) return 'yearly';
+  if (price.id === process.env.STRIPE_PRICE_YEARLY || price.lookup_key === LOOKUP.yearly || price.lookup_key === OLD_YEARLY) return 'yearly';
+  if (price.id === process.env.STRIPE_PRICE_HALFYEAR || price.lookup_key === LOOKUP.halfyear) return 'halfyear';
   if (price.id === process.env.STRIPE_PRICE_MONTHLY || price.lookup_key === LOOKUP.monthly) return 'monthly';
   return null;
 }
@@ -138,10 +142,15 @@ export async function ensurePortal(origin: string, refresh = false): Promise<str
   const saved = await getState<{ id: string; origin?: string }>(key);
   if (saved?.id && !(refresh && saved.origin !== origin)) return saved.id;
   if (saved?.id) {
-    // Admin re-ran setup from a new address (custom domain): point the portal's links there.
+    // Admin re-ran setup: point the portal's links at this address and offer the current plans for switching.
+    const cur = await ensurePrices();
+    const prod = (await stripe<{ data: StripePrice[] }>('GET', '/prices', { lookup_keys: Object.values(LOOKUP), active: true })).data[0]?.product;
     await stripe('POST', `/billing_portal/configurations/${saved.id}`, {
       business_profile: { terms_of_service_url: `${origin}/terms`, privacy_policy_url: `${origin}/terms` },
       default_return_url: `${origin}/settings`,
+      ...(prod
+        ? { features: { subscription_update: { enabled: true, default_allowed_updates: ['price'], proration_behavior: 'create_prorations', products: [{ product: prod, prices: [cur.monthly, cur.halfyear, cur.yearly] }] } } }
+        : {}),
     });
     await setState(key, { id: saved.id, origin });
     return saved.id;
@@ -158,7 +167,7 @@ export async function ensurePortal(origin: string, refresh = false): Promise<str
       payment_method_update: { enabled: true },
       subscription_cancel: { enabled: true, mode: 'at_period_end', cancellation_reason: { enabled: true, options: ['too_expensive', 'unused', 'other'] } },
       subscription_update: product
-        ? { enabled: true, default_allowed_updates: ['price'], proration_behavior: 'create_prorations', products: [{ product, prices: [ids.monthly, ids.yearly] }] }
+        ? { enabled: true, default_allowed_updates: ['price'], proration_behavior: 'create_prorations', products: [{ product, prices: [ids.monthly, ids.halfyear, ids.yearly] }] }
         : { enabled: false },
     },
   });

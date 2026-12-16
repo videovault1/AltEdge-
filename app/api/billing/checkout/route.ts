@@ -14,10 +14,12 @@ export async function POST(req: Request) {
   if (v.access === 'banned') return NextResponse.redirect(`${origin}/subscribe`, 303);
 
   const form = await req.formData();
-  const plan: PlanKey = form.get('plan') === 'yearly' ? 'yearly' : 'monthly';
+  const raw = form.get('plan');
+  const plan: PlanKey = raw === 'yearly' ? 'yearly' : raw === 'halfyear' ? 'halfyear' : 'monthly';
   try {
     // Already paying: manage the existing subscription instead of starting a second one.
-    if (v.access === 'subscribed' && v.profile.stripe_customer_id) {
+    const paying = ['active', 'trialing', 'past_due'].includes(v.profile.sub_status ?? '');
+    if ((v.access === 'subscribed' || paying) && v.profile.stripe_customer_id) {
       return NextResponse.redirect(`${origin}/api/billing/portal`, 307);
     }
     const customer = await customerFor(v.userId, v.email, v.profile.stripe_customer_id);

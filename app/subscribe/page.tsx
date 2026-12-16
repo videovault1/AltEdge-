@@ -49,17 +49,32 @@ export default async function SubscribePage({ searchParams }: { searchParams: Pr
       {sp.canceled && <p className="notice">Checkout canceled. You have not been charged.</p>}
       {sp.error && <p className="notice">Checkout couldn&apos;t start. Try again, or contact {SUPPORT_EMAIL}.</p>}
 
-      {v.access === 'subscribed' ? (
-        <form action="/api/billing/portal" method="post">
-          <button className="btn primary big">Manage billing</button>
-        </form>
-      ) : v.access === 'admin' || v.access === 'comped' ? (
+      {v.access === 'subscribed' || ['active', 'trialing', 'past_due'].includes(v.profile.sub_status ?? '') ? (
+        <>
+          {!PLANS[(v.profile.sub_plan as PlanKey) ?? 'monthly']?.unlimitedBuilds && (
+            <p className="notice small">
+              Monthly includes 20 custom builds a day. For unlimited builds, switch to the 6-month ({PLANS.halfyear.price}) or yearly ({PLANS.yearly.price})
+              plan in Manage billing.
+            </p>
+          )}
+          <form action="/api/billing/portal" method="post">
+            <button className="btn primary big">Manage billing</button>
+          </form>
+        </>
+      ) : v.access === 'admin' ? (
         <Link href="/picks" className="btn primary big center">
           Go to picks
         </Link>
       ) : (
         <div className="plans">
-          {(Object.keys(PLANS) as PlanKey[]).map((k) => (
+          {v.access === 'comped' && (
+            <p className="notice small">
+              You have free access, with 20 custom builds a day. Either plan below adds unlimited builds.
+            </p>
+          )}
+          {(Object.keys(PLANS) as PlanKey[])
+            .filter((k) => v.access !== 'comped' || PLANS[k].unlimitedBuilds)
+            .map((k) => (
             <form key={k} action="/api/billing/checkout" method="post" className={`plan card ${k === 'yearly' ? 'best' : ''}`}>
               <input type="hidden" name="plan" value={k} />
               {k === 'yearly' && <span className="tag hot">Best value</span>}
@@ -71,12 +86,13 @@ export default async function SubscribePage({ searchParams }: { searchParams: Pr
               <div className="muted small">{PLANS[k].note}</div>
               <button className="btn primary">Subscribe</button>
             </form>
-          ))}
+            ))}
         </div>
       )}
 
       <p className="muted small">
-        Monthly is charged today and then automatically on the same day every month; yearly renews on the same date each year, until you cancel. Cancel
+        You&apos;re charged today, then automatically each month, every 6 months or each year (by plan) until you cancel. Monthly includes 20 custom
+        builds a day; the 6-month and yearly plans have no limit. Cancel
         anytime in Settings &gt; Manage billing and keep access through the period you paid for. Apple Pay, Google Pay and cards accepted. Payments are
         processed securely by Stripe. Subscribing doesn&apos;t place any bets: you pay only for access to our analysis. See the{' '}
         <Link href="/terms">Terms &amp; Disclaimer</Link>.
