@@ -38,3 +38,29 @@ export async function narrateTickets(tickets: Ticket[]): Promise<Map<string, str
   }
   return out;
 }
+
+/** A friendly 2-4 sentence "why this one" for a ladder's daily pick (undefined when the AI isn't set up or fails). */
+export async function narrateLadderPick(t: Ticket, ladderName: string): Promise<string | undefined> {
+  if (!process.env.ANTHROPIC_API_KEY) return undefined;
+  const payload = {
+    ladder: ladderName,
+    odds: t.americanOdds,
+    hitChancePct: Math.round(t.modelProb * 100),
+    legs: t.legs.map((l) => ({ pick: l.selection, price: l.price, hitChancePct: Math.round(l.modelProb * 100), reasons: l.reasons.slice(0, 7), notes: l.flags })),
+  };
+  try {
+    const msg = await claude({
+      max_tokens: 500,
+      system:
+        'You explain one daily sports pick to a casual bettor in plain, friendly words. Write 2-4 short sentences: why the numbers favor it ' +
+        '(what we expect against the line and how much room that leaves, how often it has hit lately, the matchup), then the main thing that could go wrong. ' +
+        'Talk like a knowledgeable friend. No jargon (no "EV", "edge", "de-vig", "model", "variance", "sigma"). Use only the data given and its numbers. ' +
+        'Never promise a win. Reply with just the text.',
+      messages: [{ role: 'user', content: JSON.stringify(payload) }],
+    });
+    const text = textOf(msg.content).trim();
+    return text && text.length < 900 ? text : undefined;
+  } catch {
+    return undefined;
+  }
+}

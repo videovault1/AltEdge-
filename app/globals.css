@@ -429,3 +429,8 @@ a.rec-link.on { box-shadow: inset 0 0 0 1.5px var(--accent); }
 .ref-status { font-size: 12.5px; font-weight: 700; color: var(--warn); white-space: nowrap; }
 .ref-status.paid { color: var(--accent); }
 .ref-status.void { color: var(--muted); }
+
+/* Ladder pick: the plain-English why, up front */
+.ch-why { background: var(--panel-2); border-radius: 10px; padding: 10px 12px; }
+.ch-why .eyebrow { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent); font-weight: 700; }
+.ch-why p { margin: 4px 0 0; font-size: 14px; line-height: 1.5; }

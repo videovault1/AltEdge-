@@ -22,10 +22,12 @@ export default async function PicksPage({ searchParams }: { searchParams: Promis
   const sp = await searchParams;
   const sport = parseSport(sp.sport);
   const tier: Tier = (TIER_ORDER as string[]).includes(sp.tier ?? '') ? (sp.tier as Tier) : 'safe';
-  const [meta, challenge, mine] = await Promise.all([
+  const [meta, challenge, mine, nbaLadder, mineNba] = await Promise.all([
     getSlateMeta(sport),
     getChallengeState(30).catch(() => null),
     getMyChallenge(viewer.userId).catch(() => null),
+    getChallengeState(30, 'nba').catch(() => null),
+    getMyChallenge(viewer.userId, 'nba').catch(() => null),
   ]);
   const rows = meta ? await getOfficialTickets(sport, meta.slateDate) : [];
   const tickets = rows.filter((t) => t.tier === tier).map(ticketFromRow);
@@ -37,6 +39,7 @@ export default async function PicksPage({ searchParams }: { searchParams: Promis
       <BookPicker value={book?.key ?? null} compact />
       <StreakLadder initialSport={sport} />
       {challenge && <ChallengeCard tally={challenge} today={challenge.today} mine={mine} book={book} />}
+      {nbaLadder && <ChallengeCard kind="nba" tally={nbaLadder} today={nbaLadder.today} mine={mineNba} book={book} />}
       <div className="picks-top">
         <span className="muted small">{meta ? `${formatDay(meta.slateDate)} · ${meta.events} game${meta.events === 1 ? '' : 's'}` : 'Picks post around noon ET'}</span>
         <div className="seg mini">

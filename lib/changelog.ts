@@ -10,6 +10,14 @@ export interface Update {
 
 export const UPDATES: Update[] = [
   {
+    at: '2026-12-16T08:30:00Z',
+    title: 'New: NBA Unders Ladder, and reasons in plain English',
+    items: [
+      'NBA Unders Ladder (on Picks, under the Daily Challenge): one NBA pick a day near -500, only game total unders, team total unders or spreads, with a plain-English "why this one". Tap Start now to ride it for 10, 20 or 30 days.',
+      'Every pick\u2019s reasons now read like a person wrote them: what we expect against the line and how much room that leaves, how often it has hit, the matchup, and what the sportsbooks think.',
+    ],
+  },
+  {
     at: '2026-12-14T23:30:00Z',
     title: 'New: Daily Challenge, your sportsbook and Streaks',
     items: [

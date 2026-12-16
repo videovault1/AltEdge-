@@ -10,7 +10,31 @@ import { TicketCard } from './TicketCard';
 
 const money = (n: number) => `$${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const STAKE_KEY = 'altedge:challenge-stake';
-const OPEN_KEY = 'altedge:challenge-open';
+export type LadderKind = 'daily' | 'nba';
+
+/** The two daily ladders: the Daily Challenge (any sport) and the NBA Unders Ladder. */
+const LADDER: Record<LadderKind, { title: string; tagline: string; icon: string; posts: string; href: string; openKey: string; follow: string; rule: string }> = {
+  daily: {
+    title: 'Daily Challenge',
+    tagline: 'The safest play near -500, every day',
+    icon: '🏆',
+    posts: '12:40 PM ET, after the NBA, NFL and NHL runs',
+    href: '/challenge',
+    openKey: 'altedge:challenge-open',
+    follow: 'Following the daily pick',
+    rule: 'Ride the safest play near -500 each day (1–2 lines).',
+  },
+  nba: {
+    title: 'NBA Unders Ladder',
+    tagline: 'NBA game and team unders, plus spreads, near -500',
+    icon: '🏀',
+    posts: '12:45 PM ET, after the NBA run',
+    href: '/challenge/nba',
+    openKey: 'altedge:ladder-nba-open',
+    follow: 'Following the NBA ladder',
+    rule: 'Ride one NBA pick near -500 each day: a game total under, a team total under or a spread (1–2 lines, no player props).',
+  },
+};
 
 type Day = Pick<ChallengeDay, 'date' | 'status'> & { picks?: string };
 
@@ -47,13 +71,17 @@ export function ChallengeCard({
   mine,
   book,
   full = false,
+  kind = 'daily',
 }: {
   tally: { run: ChallengeRun; days: Day[]; avgProb: number };
   today: TicketView | null;
   mine: MyRunView | null;
   book?: Sportsbook | null;
   full?: boolean;
+  kind?: LadderKind;
 }) {
+  const L = LADDER[kind];
+  const OPEN_KEY = L.openKey;
   const recent = tally.days.slice(0, 14).reverse();
   const p = tally.avgProb;
   // On the home screen it starts as one line; tap to open (remembered on this device).
@@ -77,15 +105,15 @@ export function ChallengeCard({
       : mine.run.status === 'lost'
         ? 'Run over'
         : `${mine.run.streak} straight · ${money(mine.stake * mine.run.multiplier)}`;
-    const pick = today ? `${today.legs.map((l) => l.selection).join(' + ')} (${today.americanOdds > 0 ? '+' : ''}${today.americanOdds})` : 'posts ~12:40 PM ET';
+    const pick = today ? `${today.legs.map((l) => l.selection).join(' + ')} (${today.americanOdds > 0 ? '+' : ''}${today.americanOdds})` : `posts ~${L.posts.split(',')[0]}`;
     return (
-      <section className="card challenge ch-mini" aria-label="Daily Challenge" id="challenge">
+      <section className="card challenge ch-mini" aria-label={L.title} id={kind === 'daily' ? 'challenge' : `ladder-${kind}`}>
         <button type="button" className="sl-toggle" onClick={toggle} aria-expanded={false}>
           <span className="sl-flame" aria-hidden>
-            🏆
+            {L.icon}
           </span>
           <span className="grow ch-mini-text">
-            <strong>Daily Challenge</strong>
+            <strong>{L.title}</strong>
             <span className={`ch-mini-status ${mine?.run.status === 'lost' ? 'lost' : ''}`}> · {status}</span>
             <span className="muted small ch-mini-pick">Today: {pick}</span>
           </span>
@@ -98,14 +126,14 @@ export function ChallengeCard({
   }
 
   return (
-    <section className="card challenge stack tight" aria-label="Daily Challenge" id="challenge">
+    <section className="card challenge stack tight" aria-label={L.title} id={kind === 'daily' ? 'challenge' : `ladder-${kind}`}>
       {!full && (
         <button type="button" className="sl-toggle" onClick={toggle} aria-expanded>
           <span className="sl-flame" aria-hidden>
-            🏆
+            {L.icon}
           </span>
           <span className="grow">
-            <strong>Daily Challenge</strong>
+            <strong>{L.title}</strong>
           </span>
           <span className="sl-chev" aria-hidden>
             ▴
@@ -114,8 +142,8 @@ export function ChallengeCard({
       )}
       <div className="row between wrap">
         <div>
-          <div className="eyebrow">Daily Challenge</div>
-          <strong>The safest play near -500, every day</strong>
+          <div className="eyebrow">{L.title}</div>
+          <strong>{L.tagline}</strong>
         </div>
         {tally.run.wins + tally.run.losses > 0 && (
           <span className="muted small">
@@ -125,12 +153,20 @@ export function ChallengeCard({
       </div>
 
       {today ? (
-        <TicketCard t={today} title="Today's pick" collapsible defaultOpen={full || !mine || mine.mode === 'daily'} book={book} />
+        <>
+          {today.summary && (
+            <div className="ch-why">
+              <span className="eyebrow">Why this one</span>
+              <p>{today.summary}</p>
+            </div>
+          )}
+          <TicketCard t={{ ...today, summary: undefined }} title="Today's pick" collapsible defaultOpen={full || !mine || mine.mode === 'daily'} book={book} />
+        </>
       ) : (
-        <p className="muted small">Today&apos;s pick posts around 12:40 PM ET, after the NBA, NFL and NHL runs.</p>
+        <p className="muted small">Today&apos;s pick posts around {L.posts}.</p>
       )}
 
-      <MyRun mine={mine} book={book} full={full} />
+      <MyRun mine={mine} book={book} full={full} kind={kind} />
 
       {recent.length > 0 && (
         <div className="ch-days" aria-label="Daily pick, recent days">
@@ -144,20 +180,20 @@ export function ChallengeCard({
         At about {Math.round(p * 100)}% a day, 10 straight happens about 1 in {oneIn(p, 10)} runs, 20 about 1 in {oneIn(p, 20)}, 30 about 1 in {oneIn(p, 30)}.
       </p>
       {!full && (
-        <Link className="small" href="/challenge">
-          History, rules and your own picks ›
+        <Link className="small" href={L.href}>
+          {kind === 'daily' ? 'History, rules and your own picks ›' : 'Every day so far and the rules ›'}
         </Link>
       )}
     </section>
   );
 }
 
-function MyRun({ mine, book, full }: { mine: MyRunView | null; book?: Sportsbook | null; full: boolean }) {
+function MyRun({ mine, book, full, kind }: { mine: MyRunView | null; book?: Sportsbook | null; full: boolean; kind: LadderKind }) {
   const [restarting, setRestarting] = useState(false);
-  if (!mine) return <StartPanel title="Start your run" />;
+  if (!mine) return <StartPanel title="Start your run" kind={kind} />;
 
   const { run, stake } = mine;
-  const modeLabel = mine.mode === 'daily' ? 'Following the daily pick' : 'Your own picks';
+  const modeLabel = mine.mode === 'daily' ? LADDER[kind].follow : 'Your own picks';
   const runDays = mine.days.slice(0, 30).reverse();
 
   if (run.status === 'lost') {
@@ -175,7 +211,7 @@ function MyRun({ mine, book, full }: { mine: MyRunView | null; book?: Sportsbook
         <div className="ch-days">
           <DayChips days={runDays} />
         </div>
-        <StartPanel title="Start a new run" defaultMode={mine.mode} defaultStake={stake} />
+        <StartPanel title="Start a new run" defaultMode={mine.mode} defaultStake={stake} kind={kind} />
       </div>
     );
   }
@@ -239,7 +275,7 @@ function MyRun({ mine, book, full }: { mine: MyRunView | null; book?: Sportsbook
       )}
 
       {restarting ? (
-        <StartPanel title="Start over" defaultMode={mine.mode} defaultStake={stake} onCancel={() => setRestarting(false)} />
+        <StartPanel title="Start over" defaultMode={mine.mode} defaultStake={stake} onCancel={() => setRestarting(false)} kind={kind} />
       ) : (
         <button type="button" className="link small" onClick={() => setRestarting(true)}>
           Start over
@@ -259,11 +295,13 @@ function StartPanel({
   defaultMode = 'daily',
   defaultStake,
   onCancel,
+  kind = 'daily',
 }: {
   title: string;
   defaultMode?: 'daily' | 'custom';
   defaultStake?: number;
   onCancel?: () => void;
+  kind?: LadderKind;
 }) {
   const router = useRouter();
   const [stake, setStake] = useState<number>(defaultStake ?? CHALLENGE.stakes[0]);
@@ -285,7 +323,7 @@ function StartPanel({
       localStorage.setItem(STAKE_KEY, String(stake));
     } catch {}
     try {
-      const res = await fetch('/api/challenge/start', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ mode, stake }) });
+      const res = await fetch('/api/challenge/start', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ mode: kind === 'daily' ? mode : 'daily', stake, ladder: kind }) });
       const d = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(d.error ?? 'Could not start it.');
       onCancel?.();
@@ -307,19 +345,19 @@ function StartPanel({
             </button>
           ))}
         </div>
-        <div className="seg mini" role="group" aria-label="How to play">
-          <button type="button" className={mode === 'daily' ? 'on' : ''} onClick={() => setMode('daily')}>
-            Daily pick
-          </button>
-          <button type="button" className={mode === 'custom' ? 'on' : ''} onClick={() => setMode('custom')}>
-            My own picks
-          </button>
-        </div>
+        {kind === 'daily' && (
+          <div className="seg mini" role="group" aria-label="How to play">
+            <button type="button" className={mode === 'daily' ? 'on' : ''} onClick={() => setMode('daily')}>
+              Daily pick
+            </button>
+            <button type="button" className={mode === 'custom' ? 'on' : ''} onClick={() => setMode('custom')}>
+              My own picks
+            </button>
+          </div>
+        )}
       </div>
       <span className="muted small">
-        {mode === 'daily'
-          ? 'Ride the safest play near -500 each day (1–2 lines).'
-          : 'Pick your own each day: up to 3 lines, each -500 or shorter, no player overs.'}{' '}
+        {kind !== 'daily' || mode === 'daily' ? LADDER[kind].rule : 'Pick your own each day: up to 3 lines, each -500 or shorter, no player overs.'}{' '}
         Goals: {money(goalAmount(stake, 10))} at 10 days, {money(goalAmount(stake, 20))} at 20, {money(goalAmount(stake, 30))} at 30.
       </span>
       <div className="row wrap">

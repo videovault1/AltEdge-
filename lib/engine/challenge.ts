@@ -44,8 +44,12 @@ export function challengeEligible(l: CandidateLeg, now = Date.now()): boolean {
  * The most likely single leg or pair (different games) whose combined price lands near -500.
  * At a fixed payout, the most likely ticket is also the best value (chance x payout = 1 + edge).
  */
-export function pickChallenge(pool: CandidateLeg[], now = Date.now()): { legs: CandidateLeg[]; prob: number; decimal: number } | undefined {
-  const eligible = pool.filter((l) => challengeEligible(l, now));
+export function pickChallenge(
+  pool: CandidateLeg[],
+  now = Date.now(),
+  isEligible: (l: CandidateLeg, now: number) => boolean = challengeEligible,
+): { legs: CandidateLeg[]; prob: number; decimal: number } | undefined {
+  const eligible = pool.filter((l) => isEligible(l, now));
   const cfg = { ...TIERS.super_safe, maxPerGame: 1, maxPerPlayer: 1 };
   for (const [lo, hi] of [
     [CHALLENGE.minDecimal, CHALLENGE.maxDecimal],
@@ -84,6 +88,21 @@ export function challengeTicket(pick: { legs: CandidateLeg[] }): Ticket {
   const sports = new Set(pick.legs.map((l) => l.sport));
   const sport = sports.size === 1 ? [...sports][0] : 'mix';
   return makeTicket(sport, 'super_safe', 1, pick.legs);
+}
+
+// ---------- the NBA Unders Ladder ----------
+
+/**
+ * The NBA Unders Ladder: the same safest-near--500 pick (1-2 legs), from NBA game total unders, team total
+ * unders and spreads only. No player props, so no injury can sink it.
+ */
+export function nbaLadderEligible(l: CandidateLeg, now = Date.now()): boolean {
+  if (l.sport !== 'nba' || l.pricing !== 'book') return false;
+  if (new Date(l.commenceTime).getTime() <= now + CHALLENGE.leadMs) return false;
+  if (l.modelProb < CHALLENGE.minLegProb || l.edge < CHALLENGE.minEdge) return false;
+  if (l.subjectType === 'player') return false;
+  if (l.statKey === 'game_points' || l.statKey === 'team_points') return l.side === 'Under';
+  return l.statKey === 'margin' && l.line !== 0;
 }
 
 // ---------- a member's own picks ----------

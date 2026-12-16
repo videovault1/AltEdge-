@@ -242,7 +242,7 @@ export function buildCandidates(input: EventInput): CandidateLeg[] {
       const flags: string[] = [...proj.notes];
       const l5 = mean(values.slice(0, 5));
       if (proj.sd > 0 && Math.abs(l5 - proj.seasonAvg) > proj.sd * 0.6 && values.length >= 8) {
-        flags.push(`Form ${l5 > proj.seasonAvg ? 'up' : 'down'}: ${round(l5)} last 5 vs ${round(proj.seasonAvg)} season`);
+        flags.push(`${l5 > proj.seasonAvg ? 'Hot' : 'Cold'} lately: ${round(l5)} a game over the last 5, vs ${round(proj.seasonAvg)} for the season`);
       }
       if (subjectType === 'player') {
         const mins = history.slice(0, 5).map((h) => h.minutes ?? 0).filter((m) => m > 0);
@@ -252,7 +252,7 @@ export function buildCandidates(input: EventInput): CandidateLeg[] {
           .filter((m) => m > 0);
         if (mins.length >= 3 && seasonMins.length >= 8) {
           const d = mean(mins) - mean(seasonMins);
-          if (Math.abs(d) >= 3) flags.push(`Minutes ${d > 0 ? 'up' : 'down'}: ${round(mean(mins))} last 5 vs ${round(mean(seasonMins))} season`);
+          if (Math.abs(d) >= 3) flags.push(`Playing ${d > 0 ? 'more' : 'less'} lately: ${round(mean(mins))} minutes over the last 5, vs ${round(mean(seasonMins))} this season`);
         }
       }
 
@@ -264,53 +264,38 @@ export function buildCandidates(input: EventInput): CandidateLeg[] {
             : `covered ${-line.point > 0 ? '+' : ''}${-line.point}`
           : `${sideWord(line.side)} ${line.point}`;
       const bookName = input.bookTitles?.[best.book] ?? best.book;
-      const reasons: string[] = [];
-      const projText = statKey === 'margin' ? `Projected margin ${round(proj.mean) > 0 ? '+' : ''}${round(proj.mean)}` : `Projection ${round(proj.mean)}`;
-      const vsText = statKey === 'margin' ? selectionText(line, homeTeam, awayTeam) : 'line ' + line.point;
-      reasons.push(
-        line.modelPriced
-          ? `${projText} (±${round(proj.sd)}) vs ${vsText} → model ${pct(p)} (fair ${formatAmerican(fairPrice!)}). No book price pulled: worth it at ${formatAmerican(best.price)} or better on your book`
-          : `${projText} (±${round(proj.sd)}) vs ${vsText} → stats say ${pct(statsModel)}, ${pct(p)} to hit after checking it against the sportsbooks`,
-      );
-      if (proj.volume) {
-        const v = proj.volume;
-        reasons.push(`Opportunity: ~${round(v.units)} ${v.unit} × ${v.rate >= 1 ? round(v.rate, 1) : round(v.rate, 3)} per unit → ${round(v.mean)}`);
-      }
-      if (curve && marketP !== undefined) {
-        const offered = line.prices.length;
-        reasons.push(
-          `Sportsbooks: ${curve.books > 1 ? `${curve.books} books' lines` : "the book's line"} make this about ${pct(marketP)} to hit` +
-            (offered > 1 ? ` · on ${offered} apps, best ${formatAmerican(best.price)} at ${bookName}` : ` · ${formatAmerican(best.price)} at ${bookName}`),
-        );
-      }
-      reasons.push(
-        `${statKey === 'margin' ? 'Has ' + lineWord : 'Cleared ' + lineWord} in ${hitL10.hits}/${hitL10.games} last games` +
-          (hitSeason.games ? `, ${hitSeason.hits}/${hitSeason.games} this season` : ''),
-      );
-      if (streak >= 3) reasons.push(`Streak: ${streak} straight games ${statKey === 'margin' ? lineWord : `${sideWord(line.side)} ${line.point}`}`);
-      if (oppositeStreak >= 3 && statKey !== 'margin') reasons.push(`Caution: ${oppositeStreak} straight games ${sideWord(other)} ${line.point}`);
-      if (h2h.games > 0) {
-        reasons.push(
-          `vs ${ctx.opponent.abbr} (last 2 seasons): ${h2h.hits}/${h2h.games} ${statKey === 'margin' ? 'covered' : 'cleared'}, avg ${statKey === 'margin' && (h2h.avg ?? 0) > 0 ? '+' : ''}${round(h2h.avg ?? 0)}`,
-        );
-      }
-      if (ctx.oppDefense && ctx.oppDefense.games >= 5 && subjectType !== 'game') {
-        reasons.push(
-          `${ctx.opponent.abbr} allowing ${round(ctx.oppDefense.allowedAvg)} pts/g recently (league ${round(ctx.oppDefense.leagueAvg)})`,
-        );
-      }
-      if (proj.venueAvg !== undefined && subjectType !== 'game') {
-        reasons.push(`${ctx.isHome ? 'Home' : 'Road'} avg ${round(proj.venueAvg)} vs ${round(proj.allAvg)} overall`);
-      }
-      if (mainLine !== undefined && line.point !== mainLine && statKey !== 'margin' && statKey !== 'anytime_td') {
-        const diff = round(Math.abs(line.point - mainLine));
-        reasons.push(`Alt line ${diff} ${line.point < mainLine ? 'below' : 'above'} the main ${stat} line (${mainLine})`);
-      }
-      if (hiddenHitRate) {
-        reasons.push(
-          `High-payout setup: this stretched line hit ${pct(bestRecentRate)} recently but pays like ${pct(implied)}`,
-        );
-      }
+      const reasons = explainLine({
+        line,
+        statKey,
+        subjectType,
+        stat,
+        name: line.subjectName,
+        team: teamShort(line.subjectName, homeTeam, awayTeam),
+        opp: short(ctx.opponent),
+        homeTeam,
+        awayTeam,
+        proj,
+        p,
+        statsModel,
+        marketP,
+        marketBooks: curve?.books,
+        fairPrice,
+        price: best.price,
+        bookName,
+        offered: line.prices.length,
+        hitL10,
+        hitSeason,
+        streak,
+        oppositeStreak,
+        other,
+        h2h,
+        oppDefense: ctx.oppDefense,
+        isHome: ctx.isHome,
+        mainLine,
+        hiddenHitRate,
+        bestRecentRate,
+        implied,
+      });
 
       legs.push({
         id: `${input.oddsEventId}|${line.marketKey}|${line.subjectName}|${line.side}|${line.point}`,
@@ -361,4 +346,166 @@ export function buildCandidates(input: EventInput): CandidateLeg[] {
     }
   }
   return legs;
+}
+
+// ---------- plain-English reasons ----------
+
+const UNIT_WORDS: Record<string, [string, string]> = {
+  min: ['minutes', 'minute'],
+  'min TOI': ['minutes of ice time', 'minute'],
+  targets: ['targets', 'target'],
+  carries: ['carries', 'carry'],
+  attempts: ['pass attempts', 'attempt'],
+  touches: ['touches', 'touch'],
+};
+
+/** Big numbers whole (212, not 212.4); small ones to one decimal (3.5 rebounds). */
+const nice = (x: number) => (Math.abs(x) >= 20 ? Math.round(x) : round(x, 1));
+const signed = (x: number) => `${x > 0 ? '+' : ''}${nice(x)}`;
+
+/**
+ * Why a line is (or isn't) a good bet, in plain English: what we expect and how much room that leaves, how likely
+ * we think it is, what the sportsbooks say, how often it has actually hit, and the matchup. First line is the headline.
+ */
+export function explainLine(x: {
+  line: MarketLine;
+  statKey: string;
+  subjectType: 'player' | 'team' | 'game';
+  stat: string;
+  name: string;
+  team: string;
+  opp: string;
+  homeTeam: TeamRef;
+  awayTeam: TeamRef;
+  proj: { mean: number; venueAvg?: number; allAvg: number; volume?: { units: number; rate: number; unit: string; mean: number } };
+  p: number;
+  statsModel: number;
+  marketP?: number;
+  marketBooks?: number;
+  fairPrice?: number;
+  price: number;
+  bookName: string;
+  offered: number;
+  hitL10: { hits: number; games: number };
+  hitSeason: { hits: number; games: number };
+  streak: number;
+  oppositeStreak: number;
+  other: Side;
+  h2h: { hits: number; games: number; avg?: number };
+  oppDefense?: { games: number; allowedAvg: number; leagueAvg: number };
+  isHome: boolean;
+  mainLine?: number;
+  hiddenHitRate: boolean;
+  bestRecentRate: number;
+  implied: number;
+}): string[] {
+  const { line, statKey, subjectType, proj } = x;
+  const pt = line.point;
+  const side = sideWord(line.side);
+  const m = proj.mean;
+  const out: string[] = [];
+
+  // 1. What we expect, and how much room the line leaves.
+  let lead: string;
+  if (statKey === 'margin') {
+    const team = `the ${x.team}`;
+    if (pt === 0) {
+      lead = m > 0 ? `We have ${team} winning by about ${nice(m)}.` : `We have ${team} losing by about ${nice(-m)}, so this needs an upset.`;
+    } else if (pt > 0) {
+      const room = m - pt;
+      lead =
+        `We have ${team} winning by about ${nice(m)}. Laying ${pt}, they need to win by more than that` +
+        (room >= 0 ? `, which leaves about ${nice(room)} points to spare.` : `: about ${nice(-room)} more than we expect.`);
+    } else {
+      const getting = -pt;
+      lead =
+        m >= 0
+          ? `We have ${team} winning outright by about ${nice(m)}, and they're getting ${getting} points on top of that.`
+          : -m < getting
+            ? `We have ${team} losing by about ${nice(-m)}, inside the ${getting} points they're getting (about ${nice(getting + m)} to spare).`
+            : `We have ${team} losing by about ${nice(-m)}, more than the ${getting} points they're getting.`;
+    }
+  } else {
+    const who =
+      subjectType === 'game'
+        ? `about ${nice(m)} total points in ${short(x.awayTeam)} at ${short(x.homeTeam)}`
+        : subjectType === 'team'
+          ? `the ${x.team} to score about ${nice(m)}`
+          : `${x.name} for about ${nice(m)} ${x.stat}`;
+    const room = line.side === 'Under' ? pt - m : m - pt;
+    lead =
+      `We project ${who}. ` +
+      (room >= 0
+        ? `With the line at ${pt}, the ${side} has about ${nice(room)} ${subjectType === 'player' ? x.stat : 'points'} to spare.`
+        : `That's ${nice(-room)} ${line.side === 'Under' ? 'over' : 'under'} the ${pt} line, so the ${side} needs ${line.side === 'Under' ? 'a quieter' : 'a bigger'} night than we expect.`);
+  }
+  const chance = line.modelPriced
+    ? ` We make it about ${pct(x.p)} to hit (a fair price of ${formatAmerican(x.fairPrice ?? 0)}). No sportsbook price came through for this line, so it's worth taking at ${formatAmerican(x.price)} or better on your app.`
+    : ` Our stats alone say ${pct(x.statsModel)}; checked against the sportsbooks, we put it at ${pct(x.p)} to hit.`;
+  out.push(lead + chance);
+
+  // 2. Playing time x production (players).
+  if (proj.volume) {
+    const v = proj.volume;
+    const [many, one] = UNIT_WORDS[v.unit] ?? [v.unit, v.unit];
+    out.push(
+      `Playing time drives it: about ${round(v.units)} ${many} a game lately, at ${v.rate >= 1 ? round(v.rate, 1) : round(v.rate, 2)} ${x.stat} per ${one}, works out to about ${round(v.mean)}.`,
+    );
+  }
+
+  // 3. The sportsbooks.
+  if (x.marketP !== undefined) {
+    out.push(
+      (x.marketBooks && x.marketBooks > 1
+        ? `The sportsbooks agree: ${x.marketBooks} books' prices put this at about ${pct(x.marketP)} to hit.`
+        : `The book's own price puts this at about ${pct(x.marketP)} to hit.`) +
+        (x.offered > 1 ? ` It's on ${x.offered} apps; best price ${formatAmerican(x.price)} at ${x.bookName}.` : ` ${formatAmerican(x.price)} at ${x.bookName}.`),
+    );
+  }
+
+  // 4. How often it has actually hit.
+  const did = statKey === 'margin' ? (pt === 0 ? 'won' : 'covered this number') : `gone ${side} ${pt}`;
+  if (x.hitL10.games) {
+    out.push(
+      `${statKey === 'margin' ? `The ${x.team} have` : 'It has'} ${did} in ${x.hitL10.hits} of the last ${x.hitL10.games} games` +
+        (x.hitSeason.games ? `, and ${x.hitSeason.hits} of ${x.hitSeason.games} this season.` : '.'),
+    );
+  }
+  if (x.streak >= 3) out.push(statKey === 'margin' ? `${x.streak} straight games ${pt === 0 ? 'won' : 'covering this number'}.` : `${x.streak} straight games ${side} ${pt}.`);
+  if (x.oppositeStreak >= 3 && statKey !== 'margin') out.push(`Heads up: the last ${x.oppositeStreak} games all went ${sideWord(x.other)} ${pt}.`);
+
+  // 5. The matchup.
+  if (x.h2h.games > 0) {
+    out.push(
+      statKey === 'margin'
+        ? `Against the ${x.opp} the last two seasons: covered ${x.h2h.hits} of ${x.h2h.games}, average margin ${signed(x.h2h.avg ?? 0)}.`
+        : `Against the ${x.opp} the last two seasons: ${x.h2h.hits} of ${x.h2h.games} went ${side} ${pt}, averaging ${nice(x.h2h.avg ?? 0)}.`,
+    );
+  }
+  if (x.oppDefense && x.oppDefense.games >= 5 && subjectType !== 'game') {
+    const d = x.oppDefense;
+    out.push(
+      `The ${x.opp} have been giving up ${round(d.allowedAvg)} points a game lately (league average ${round(d.leagueAvg)}), ${
+        d.allowedAvg > d.leagueAvg ? 'a softer matchup' : 'a tougher matchup'
+      }.`,
+    );
+  }
+  if (proj.venueAvg !== undefined && subjectType !== 'game') {
+    out.push(`${x.isHome ? 'At home' : 'On the road'} the average is ${round(proj.venueAvg)}, vs ${round(proj.allAvg)} overall.`);
+  }
+
+  // 6. The line itself.
+  if (x.mainLine !== undefined && pt !== x.mainLine && statKey !== 'margin' && statKey !== 'anytime_td') {
+    const diff = round(Math.abs(pt - x.mainLine));
+    const safer = (line.side === 'Under' && pt > x.mainLine) || (line.side === 'Over' && pt < x.mainLine);
+    out.push(
+      safer
+        ? `This is an alternate line, ${diff} past the main line of ${x.mainLine} in your favor: extra cushion, which is why it pays less.`
+        : `This is a stretched line, ${diff} past the main line of ${x.mainLine}: it pays more because it's harder to hit.`,
+    );
+  }
+  if (x.hiddenHitRate) {
+    out.push(`Big-payout spot: this stretched line has hit ${pct(x.bestRecentRate)} of the time lately, but the price only assumes ${pct(x.implied)}.`);
+  }
+  return out;
 }

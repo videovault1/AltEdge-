@@ -45,11 +45,12 @@ export async function removeAllowlist(formData: FormData) {
 
 export async function runGenerate(formData: FormData) {
   await requireAdmin();
-  if (formData.get('sport') === 'challenge') {
+  if (formData.get('sport') === 'challenge' || formData.get('sport') === 'ladder_nba') {
+    const ladder = formData.get('sport') === 'ladder_nba' ? 'nba' : 'daily';
     try {
-      await generateChallenge({ replace: true });
+      await generateChallenge({ replace: true, ladder });
     } catch (e) {
-      await setState('last_generate_challenge', { at: new Date().toISOString(), errors: [errText(e)] });
+      await setState(ladder === 'nba' ? 'last_generate_ladder_nba' : 'last_generate_challenge', { at: new Date().toISOString(), errors: [errText(e)] });
     }
     revalidatePath('/admin');
     revalidatePath('/picks');

@@ -327,7 +327,7 @@ export async function buildEventContexts(input: EventContextInput): Promise<Even
         let m = 1 + (without.length / (without.length + 6)) * (wAvg / hAvg - 1);
         if (!a.recentlyPlayed) m = 1 + 0.4 * (m - 1); // his absence is already in recent form
         splitMult *= Math.min(1.35, Math.max(0.8, m));
-        notes.push(`Without ${a.player} this season: ${Math.round(wAvg * 10) / 10} in ${without.length} games (vs ${Math.round(hAvg * 10) / 10} with him)`);
+        notes.push(`${a.player} is out: without him this season it's been ${Math.round(wAvg * 10) / 10} a game over ${without.length} games, vs ${Math.round(hAvg * 10) / 10} with him`);
       }
       splitMult = Math.min(1.45, Math.max(0.75, splitMult));
 
@@ -335,13 +335,13 @@ export async function buildEventContexts(input: EventContextInput): Promise<Even
         const outScorers = teammatesOut.filter((a) => a.usageTag === 'scorer' && a.teamAdj < -2);
         if (outScorers.length) {
           adj += seasonAvg * 0.05 * Math.min(2, outScorers.length);
-          notes.push(`Usage bump: ${outScorers.map((a) => a.player).join(', ')} out`);
+          notes.push(`More shots to go around with ${outScorers.map((a) => a.player).join(', ')} out`);
         }
       }
       if (sport === 'nfl' && splitMult === 1 && ['receptions', 'reception_yds', 'rush_reception_yds'].includes(statKey)) {
         if (teammatesOut.some((a) => a.usageTag === 'qb')) {
           adj -= seasonAvg * 0.08;
-          notes.push('Starting QB out: downgrade');
+          notes.push('Starting QB is out, so we lowered this');
         }
       }
       if (injury) notes.push(`${name} listed ${injury.status}${injury.detail ? `: ${injury.detail}` : ''}`);
@@ -352,14 +352,14 @@ export async function buildEventContexts(input: EventContextInput): Promise<Even
       const e = TEAM_TOTAL_ELASTICITY[sport]?.[statKey] ?? 0;
       if (ratio && e) {
         mult *= 1 + e * (ratio - 1);
-        if (Math.abs(ratio - 1) >= 0.04) notes.push(`${team.abbr} expected to score ${ratio > 1 ? 'more' : 'less'} than usual (team total ${Math.round((ratio - 1) * 100) > 0 ? '+' : ''}${Math.round((ratio - 1) * 100)}%)`);
+        if (Math.abs(ratio - 1) >= 0.04) notes.push(`The sportsbooks expect ${team.abbr} to score ${ratio > 1 ? 'more' : 'less'} than usual tonight (team total ${Math.abs(Math.round((ratio - 1) * 100))}% ${ratio > 1 ? 'above' : 'below'} their average)`);
       }
       // Blowouts: starters sit late.
       if (sport === 'nba' && spread >= 10) {
         const mins = logs.slice(0, 10).map((g) => g.stats.minutes ?? 0).filter((m) => m > 0);
         if (mins.length >= 5 && mean(mins) >= 28 && ['points', 'rebounds', 'assists', 'threes', 'pra', 'pa', 'pr', 'blocks', 'steals'].includes(statKey)) {
           mult *= blowoutMult(spread);
-          notes.push(`Blowout risk: ${spread}-point spread, starters may sit late`);
+          notes.push(`Blowout risk: with a ${spread}-point spread, starters may sit late`);
         }
       }
 

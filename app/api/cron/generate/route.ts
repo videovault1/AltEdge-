@@ -15,12 +15,13 @@ export async function GET(req: Request) {
   const param = new URL(req.url).searchParams.get('sport') ?? 'nba';
   // The daily Challenge reads the sport pools, so it runs on its own schedule after them. A second run an
   // hour later (retry=1) only fills a day with no pick; a posted pick is never swapped by the cron.
-  if (param === 'challenge') {
+  if (param === 'challenge' || param === 'ladder_nba') {
+    const ladder = param === 'ladder_nba' ? 'nba' : 'daily';
     try {
-      return NextResponse.json({ results: [await generateChallenge()] });
+      return NextResponse.json({ results: [await generateChallenge({ ladder })] });
     } catch (e) {
-      await setState('last_generate_challenge', { at: new Date().toISOString(), errors: [errText(e)] }).catch(() => null);
-      return NextResponse.json({ results: [{ sport: 'challenge', error: errText(e) }] });
+      await setState(ladder === 'nba' ? 'last_generate_ladder_nba' : 'last_generate_challenge', { at: new Date().toISOString(), errors: [errText(e)] }).catch(() => null);
+      return NextResponse.json({ results: [{ sport: param, error: errText(e) }] });
     }
   }
   // 'all' runs every sport, then the mixed tickets from their pools.

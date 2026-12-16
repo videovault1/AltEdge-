@@ -31,6 +31,14 @@
     {
       "path": "/api/cron/generate?sport=challenge&retry=1",
       "schedule": "40 18 * * *"
+    },
+    {
+      "path": "/api/cron/generate?sport=ladder_nba",
+      "schedule": "45 17 * * *"
+    },
+    {
+      "path": "/api/cron/generate?sport=ladder_nba&retry=1",
+      "schedule": "45 18 * * *"
     }
   ]
 }

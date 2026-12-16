@@ -47,7 +47,7 @@ export interface LegRow {
 
 export interface TicketRow {
   id: string;
-  source: 'official' | 'tailored' | 'challenge' | 'challenge_mine';
+  source: 'official' | 'tailored' | 'challenge' | 'challenge_mine' | 'ladder_nba';
   origin: string | null;
   run_id?: string | null;
   user_id: string | null;
@@ -336,12 +336,13 @@ export async function saveChallenge(
   summary?: string,
   replace = false,
   pool: CandidateLeg[] = [],
+  ladder: Ladder = 'daily',
 ): Promise<{ saved: boolean; kept: boolean }> {
   const sb = supabaseAdmin();
   const { data: existing } = await sb
     .from('tickets')
     .select('id, legs(commence_time)')
-    .eq('source', 'challenge')
+    .eq('source', LADDER_SOURCE[ladder])
     .eq('slate_date', slateDate)
     .maybeSingle<{ id: string; legs?: { commence_time: string }[] }>();
   if (existing) {
@@ -350,7 +351,7 @@ export async function saveChallenge(
   }
   const { data: row, error } = await sb
     .from('tickets')
-    .insert({ source: 'challenge', origin: 'engine', slate_date: slateDate, summary: summary ?? null, ...ticketFields(t) })
+    .insert({ source: LADDER_SOURCE[ladder], origin: 'engine', slate_date: slateDate, summary: summary ?? null, ...ticketFields(t) })
     .select('id')
     .single();
   if (error || !row) throw new Error(`challenge insert failed: ${errText(error)}`);
@@ -360,12 +361,16 @@ export async function saveChallenge(
 }
 
 /** Challenge picks, newest first. */
-export async function getChallengeTickets(limit = 120): Promise<TicketRow[]> {
+/** Which daily ladder: the Daily Challenge (all sports) or the NBA Unders Ladder. */
+export type Ladder = 'daily' | 'nba';
+export const LADDER_SOURCE: Record<Ladder, 'challenge' | 'ladder_nba'> = { daily: 'challenge', nba: 'ladder_nba' };
+
+export async function getChallengeTickets(limit = 120, ladder: Ladder = 'daily'): Promise<TicketRow[]> {
   const sb = supabaseAdmin();
   const { data } = await sb
     .from('tickets')
     .select('*, legs(*)')
-    .eq('source', 'challenge')
+    .eq('source', LADDER_SOURCE[ladder])
     .order('slate_date', { ascending: false })
     .limit(limit);
   return sortLegs((data ?? []) as TicketRow[]);
@@ -552,6 +557,7 @@ export interface ChallengeRunRow {
   id: string;
   user_id: string;
   mode: 'daily' | 'custom';
+  ladder: Ladder;
   stake: number;
   started_on: string;
   ended: boolean;
@@ -559,11 +565,12 @@ export interface ChallengeRunRow {
 }
 
 /** The member's current run (the latest one they haven't restarted), won, lost or still going. */
-export async function getOpenRun(userId: string): Promise<ChallengeRunRow | null> {
+export async function getOpenRun(userId: string, ladder: Ladder = 'daily'): Promise<ChallengeRunRow | null> {
   const { data } = await supabaseAdmin()
     .from('challenge_runs')
     .select('*')
     .eq('user_id', userId)
+    .eq('ladder', ladder)
     .eq('ended', false)
     .order('created_at', { ascending: false })
     .limit(1)
@@ -583,12 +590,18 @@ export async function getRuns(userId: string, limit = 20): Promise<ChallengeRunR
 }
 
 /** Starts a run (closing any open one: a lost run stays on screen until the member starts again). */
-export async function startRun(userId: string, mode: 'daily' | 'custom', stake: number, startedOn: string): Promise<ChallengeRunRow> {
+export async function startRun(
+  userId: string,
+  mode: 'daily' | 'custom',
+  stake: number,
+  startedOn: string,
+  ladder: Ladder = 'daily',
+): Promise<ChallengeRunRow> {
   const sb = supabaseAdmin();
-  await sb.from('challenge_runs').update({ ended: true, ended_at: new Date().toISOString() }).eq('user_id', userId).eq('ended', false);
+  await sb.from('challenge_runs').update({ ended: true, ended_at: new Date().toISOString() }).eq('user_id', userId).eq('ladder', ladder).eq('ended', false);
   const { data, error } = await sb
     .from('challenge_runs')
-    .insert({ user_id: userId, mode, stake, started_on: startedOn })
+    .insert({ user_id: userId, mode: ladder === 'nba' ? 'daily' : mode, stake, started_on: startedOn, ladder })
     .select('*')
     .single<ChallengeRunRow>();
   if (error || !data) throw new Error(`could not start the run: ${errText(error)}`);

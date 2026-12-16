@@ -1,5 +1,5 @@
 // Server-side read of the daily Challenge: the Challenge's own tally, today's pick, and a member's own run.
-import { getChallengeTickets, getMyChallengeTicket, getMyChallengeTickets, getOpenRun, getPool, type TicketRow } from './db';
+import { getChallengeTickets, getMyChallengeTicket, getMyChallengeTickets, getOpenRun, getPool, type Ladder, type TicketRow } from './db';
 import { challengeRun, customEligible, honestDailyProb, memberRun, type ChallengeDay, type ChallengeRun, type MemberRun } from './engine/challenge';
 import { poolAtBook } from './engine/books';
 import type { CandidateLeg } from './engine/types';
@@ -31,8 +31,8 @@ function dayOf(r: TicketRow): DayView {
   };
 }
 
-export async function getChallengeState(limit = 120): Promise<ChallengeState> {
-  const rows = await getChallengeTickets(limit);
+export async function getChallengeState(limit = 120, ladder: Ladder = 'daily'): Promise<ChallengeState> {
+  const rows = await getChallengeTickets(limit, ladder);
   const days = rows.map(dayOf);
   const todayRow = rows.find((r) => r.slate_date === etDate());
   const probs = days.slice(0, 30).map((d) => d.prob ?? 0).filter((p) => p > 0);
@@ -58,13 +58,13 @@ export interface MyChallenge {
   today: TicketView | null;
 }
 
-export async function getMyChallenge(userId: string): Promise<MyChallenge | null> {
-  const r = await getOpenRun(userId);
+export async function getMyChallenge(userId: string, ladder: Ladder = 'daily'): Promise<MyChallenge | null> {
+  const r = await getOpenRun(userId, ladder);
   if (!r) return null;
   let rows: TicketRow[];
   let today: TicketView | null = null;
-  if (r.mode === 'daily') {
-    rows = (await getChallengeTickets(400)).filter((t) => t.slate_date >= r.started_on);
+  if (r.mode === 'daily' || ladder === 'nba') {
+    rows = (await getChallengeTickets(400, ladder)).filter((t) => t.slate_date >= r.started_on);
   } else {
     rows = await getMyChallengeTickets(userId, r.id);
     const t = rows.find((x) => x.slate_date === etDate());
@@ -78,12 +78,12 @@ export async function getMyChallenge(userId: string): Promise<MyChallenge | null
  * The day a new run starts: today if today's pick (the daily one, or the member's own) can still be bet,
  * otherwise tomorrow.
  */
-export async function runStartDay(userId: string, mode: 'daily' | 'custom'): Promise<string> {
+export async function runStartDay(userId: string, mode: 'daily' | 'custom', ladder: Ladder = 'daily'): Promise<string> {
   const today = etDate();
   const tomorrow = etDate(new Date(Date.now() + 86400e3));
   const started = (t: TicketRow | null | undefined) => !!t && (t.legs ?? []).some((l) => new Date(l.commence_time).getTime() <= Date.now());
-  if (mode === 'daily') {
-    const todays = (await getChallengeTickets(3)).find((t) => t.slate_date === today);
+  if (mode === 'daily' || ladder === 'nba') {
+    const todays = (await getChallengeTickets(3, ladder)).find((t) => t.slate_date === today);
     return started(todays) ? tomorrow : today;
   }
   return started(await getMyChallengeTicket(userId, today)) ? tomorrow : today;
