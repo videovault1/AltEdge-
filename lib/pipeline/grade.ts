@@ -4,6 +4,7 @@ import { americanToDecimal } from '../engine/math';
 import { currentSeason, getPlayerGames, getScoreboard, statFromRow, type ScoreboardGame } from '../data/espn';
 import { supabaseAdmin } from '../supabase/server';
 import { deleteStaleDrafts, errText, setState, type LegRow } from '../db';
+import { notify } from '../push';
 import { etCompact } from '../time';
 import { getBoutResult, type BoutResult } from '../data/mma';
 import { gradeMmaLeg } from '../engine/mma';
@@ -117,9 +118,20 @@ export async function gradePending(): Promise<{ graded: number; voided: number; 
   }
 
   // Settle tickets whose legs are all graded (or any leg lost).
-  const { data: openTickets } = await sb.from('tickets').select('id, legs(result, price)').eq('status', 'pending').limit(2000);
+  const { data: openTickets } = await sb
+    .from('tickets')
+    .select('id, source, user_id, tracked, american_odds, legs(result, price)')
+    .eq('status', 'pending')
+    .limit(2000);
   let settled = 0;
-  for (const t of (openTickets ?? []) as { id: string; legs: { result: string; price: number }[] }[]) {
+  for (const t of (openTickets ?? []) as {
+    id: string;
+    source: string;
+    user_id: string | null;
+    tracked: boolean | null;
+    american_odds: number;
+    legs: { result: string; price: number }[];
+  }[]) {
     const rs = t.legs ?? [];
     if (!rs.length) continue;
     let status: 'won' | 'lost' | 'push' | undefined;
@@ -140,6 +152,16 @@ export async function gradePending(): Promise<{ graded: number; voided: number; 
       .update({ status, settled_decimal: settledDecimal, graded_at: new Date().toISOString() })
       .eq('id', t.id);
     settled++;
+    // A member's own tracked ticket (or own Challenge pick) hit: tell them.
+    if (status === 'won' && t.user_id && (t.source === 'challenge_mine' || (t.source === 'tailored' && t.tracked !== false))) {
+      const odds = `${t.american_odds > 0 ? '+' : ''}${t.american_odds}`;
+      await notify({
+        userId: t.user_id,
+        title: t.source === 'challenge_mine' ? 'Your Challenge pick won' : 'Your ticket hit',
+        body: t.source === 'challenge_mine' ? `Today's pick at ${odds} cashed. Your run keeps going.` : `Your ${rs.length}-leg ticket at ${odds} won.`,
+        url: t.source === 'challenge_mine' ? '/challenge' : '/record',
+      }).catch(() => null);
+    }
   }
 
   const draftsCleared = await deleteStaleDrafts().catch((e) => (errors.push(`drafts: ${errText(e)}`), 0));

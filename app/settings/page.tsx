@@ -5,6 +5,7 @@ import { HELPLINE, PLANS, SUPPORT_EMAIL, type PlanKey } from '@/lib/config';
 import { ProfileForm } from '@/components/ProfileForm';
 import { BookPicker } from '@/components/BookPicker';
 import { ReferralCard } from '@/components/ReferralCard';
+import { NotifyToggle } from '@/components/NotifyToggle';
 import { getReferralSummary } from '@/lib/referrals';
 import { signOut } from '../actions';
 
@@ -32,6 +33,10 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
       <ProfileForm initial={{ handle: p.handle, displayName: p.display_name ?? '', bio: p.bio ?? '', avatarUrl: p.avatar_url }} />
       <Link href={`/u/${p.handle}`}>View my public profile</Link>
       {referral && <ReferralCard r={referral} />}
+
+      <div className="card">
+        <NotifyToggle />
+      </div>
 
       <div className="card stack tight">
         <BookPicker value={p.sportsbook ?? null} />

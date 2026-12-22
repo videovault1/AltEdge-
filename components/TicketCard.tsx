@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import { TIERS, isSameGame } from '@/lib/engine/tiers';
 import { fmtOdds, fmtPct, notStarted, STYLE_LABEL, ticketAtBook, type LegView, type TicketView } from '@/lib/view';
-import type { Sportsbook } from '@/lib/books';
+import { bookLink, type Sportsbook } from '@/lib/books';
 import { formatGameTime } from '@/lib/time';
 import { liveFor, useLiveGames, type LiveLeg } from './live';
 
@@ -107,6 +107,11 @@ export function TicketCard({
               Odds on {book.name}
               {atBook.swapped ? ` · ${atBook.swapped} leg${atBook.swapped === 1 ? ' uses its' : 's use its'} closest line` : ''}
             </p>
+          )}
+          {book && (!t.status || t.status === 'pending') && (
+            <a className="btn small open-app" href={bookLink(book, [...new Set(t.legs.map((l) => l.track?.sport))].length === 1 ? t.legs[0]?.track?.sport : undefined)} target="_blank" rel="noopener noreferrer">
+              Open in {book.name} ›
+            </a>
           )}
           {book && atBook.missing > 0 && (
             <p className="t-note warn-note">

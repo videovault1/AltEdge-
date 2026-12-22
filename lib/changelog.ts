@@ -10,6 +10,15 @@ export interface Update {
 
 export const UPDATES: Update[] = [
   {
+    at: '2026-12-22T04:30:00Z',
+    title: 'Notifications, Open in my app, and your stats',
+    items: [
+      'Notifications: turn them on in Settings to hear when today\u2019s picks post and when a bet you track wins. On iPhone, add AltEdge to your Home Screen first.',
+      'Open in my app: with your sportsbook set, every open ticket has a button that jumps to that app.',
+      'Your stats (top of Record): your all-time record, legs hit, units, streaks, and hit rates by sport and bet type from the bets you track.',
+    ],
+  },
+  {
     at: '2026-12-22T03:30:00Z',
     title: 'A cleaner look, faster screens, and the Plus Money Play',
     items: [

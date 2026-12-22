@@ -1,4 +1,5 @@
-import { errText, setState } from '@/lib/db';
+import { errText, getState, setState } from '@/lib/db';
+import { notify } from '@/lib/push';
 import { NextResponse } from 'next/server';
 import { cronAuthorized } from '@/lib/cron';
 import { generateSlate } from '@/lib/pipeline/generate';
@@ -18,7 +19,19 @@ export async function GET(req: Request) {
   // hour later (retry=1) only fills a day with no pick; a posted pick is never swapped by the cron.
   if (param === 'longshot') {
     try {
-      return NextResponse.json({ results: [await generateLongshot()] });
+      const r = await generateLongshot();
+      // The last post of the day: tell everyone with notifications on that today's picks are up (once a day).
+      const key = `push_daily_${r.slateDate}`;
+      if (!(await getState(key))) {
+        await setState(key, { at: new Date().toISOString() });
+        const odds = r.odds ? `${r.odds > 0 ? '+' : ''}${r.odds.toLocaleString('en-US')}` : null;
+        await notify({
+          title: "Today's picks are in",
+          body: `Fresh picks, the Daily Challenge and the NBA Unders Ladder${odds ? `, plus a ${odds} Plus Money Play` : ''}.`,
+          url: '/picks',
+        }).catch(() => null);
+      }
+      return NextResponse.json({ results: [r] });
     } catch (e) {
       await setState('last_generate_longshot', { at: new Date().toISOString(), errors: [errText(e)] }).catch(() => null);
       return NextResponse.json({ results: [{ sport: param, error: errText(e) }] });

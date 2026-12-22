@@ -8,17 +8,25 @@ import Link from 'next/link';
 import { TicketCard } from '@/components/TicketCard';
 import { signOut } from '../actions';
 import { etWeek } from '@/lib/time';
+import { getMemberStats } from '@/lib/stats';
+import { MyStats } from '@/components/MyStats';
 
 export const dynamic = 'force-dynamic';
 
 export default async function RecordPage() {
   const v = await requireAccess();
   const week = etWeek(0);
-  const [rec, recent, mine] = await Promise.all([getRecord(v.userId, week), getRecentOfficial(12), getUserTickets(v.userId, 15)]);
+  const [rec, recent, mine, stats] = await Promise.all([
+    getRecord(v.userId, week),
+    getRecentOfficial(12),
+    getUserTickets(v.userId, 15),
+    getMemberStats(v.userId).catch(() => null),
+  ]);
   const legs = rec.officialLegs.legsWon + rec.officialLegs.legsLost;
 
   return (
     <div className="stack">
+      {stats && <MyStats s={stats} />}
       <div className="section-head">
         <h2>Official picks this week</h2>
         <p className="muted">
