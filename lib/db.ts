@@ -47,7 +47,7 @@ export interface LegRow {
 
 export interface TicketRow {
   id: string;
-  source: 'official' | 'tailored' | 'challenge' | 'challenge_mine' | 'ladder_nba';
+  source: 'official' | 'tailored' | 'challenge' | 'challenge_mine' | 'ladder_nba' | 'longshot';
   origin: string | null;
   run_id?: string | null;
   user_id: string | null;
@@ -336,7 +336,7 @@ export async function saveChallenge(
   summary?: string,
   replace = false,
   pool: CandidateLeg[] = [],
-  ladder: Ladder = 'daily',
+  ladder: DailyPost = 'daily',
 ): Promise<{ saved: boolean; kept: boolean }> {
   const sb = supabaseAdmin();
   const { data: existing } = await sb
@@ -363,9 +363,11 @@ export async function saveChallenge(
 /** Challenge picks, newest first. */
 /** Which daily ladder: the Daily Challenge (all sports) or the NBA Unders Ladder. */
 export type Ladder = 'daily' | 'nba';
-export const LADDER_SOURCE: Record<Ladder, 'challenge' | 'ladder_nba'> = { daily: 'challenge', nba: 'ladder_nba' };
+/** A once-a-day engine post: one of the ladders, or the Plus Money Play. */
+export type DailyPost = Ladder | 'longshot';
+export const LADDER_SOURCE: Record<DailyPost, 'challenge' | 'ladder_nba' | 'longshot'> = { daily: 'challenge', nba: 'ladder_nba', longshot: 'longshot' };
 
-export async function getChallengeTickets(limit = 120, ladder: Ladder = 'daily'): Promise<TicketRow[]> {
+export async function getChallengeTickets(limit = 120, ladder: DailyPost = 'daily'): Promise<TicketRow[]> {
   const sb = supabaseAdmin();
   const { data } = await sb
     .from('tickets')

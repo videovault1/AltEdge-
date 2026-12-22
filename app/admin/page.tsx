@@ -55,7 +55,7 @@ export default async function AdminPage() {
   const halfyear = members.filter((m) => m.kind === 'subscribed' && m.p.sub_plan === 'halfyear').length;
   const stripeKeySet = !!process.env.STRIPE_SECRET_KEY;
   const mode = stripeMode();
-  const [nba, nfl, nhl, mix, mma, challenge, ladderNba, grade, stripeSetup] = await Promise.all([
+  const [nba, nfl, nhl, mix, mma, challenge, ladderNba, longshot, grade, stripeSetup] = await Promise.all([
     getState<RunState>('last_generate_nba'),
     getState<RunState>('last_generate_nfl'),
     getState<RunState>('last_generate_nhl'),
@@ -63,6 +63,7 @@ export default async function AdminPage() {
     getState<RunState>('last_generate_mma'),
     getState<RunState & { odds?: number; prob?: number; pool?: number }>('last_generate_challenge'),
     getState<RunState & { odds?: number; prob?: number; pool?: number }>('last_generate_ladder_nba'),
+    getState<RunState & { odds?: number; prob?: number; pool?: number }>('last_generate_longshot'),
     getState<RunState>('last_grade'),
     getState<{ at?: string; mode?: string; prices?: Record<string, string>; webhook?: string; errors?: string[] }>(`stripe_setup_${mode}`),
   ]);
@@ -201,6 +202,7 @@ export default async function AdminPage() {
         [
           ['Daily Challenge', 'challenge', challenge, '12:40 PM ET'],
           ['NBA Unders Ladder', 'ladder_nba', ladderNba, '12:45 PM ET'],
+          ['Plus Money Play', 'longshot', longshot, '12:50 PM ET'],
         ] as const
       ).map(([label, key, st, posts]) => (
         <div key={key} className="card stack tight">

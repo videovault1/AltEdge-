@@ -6,6 +6,7 @@ import { supabaseAdmin } from '@/lib/supabase/server';
 import { generateSlate } from '@/lib/pipeline/generate';
 import { generateMix } from '@/lib/pipeline/mix';
 import { generateMma } from '@/lib/pipeline/mma';
+import { generateLongshot } from '@/lib/pipeline/longshot';
 import { generateChallenge } from '@/lib/pipeline/challenge';
 import { parseSport } from '@/lib/engine/types';
 import { gradePending } from '@/lib/pipeline/grade';
@@ -45,6 +46,16 @@ export async function removeAllowlist(formData: FormData) {
 
 export async function runGenerate(formData: FormData) {
   await requireAdmin();
+  if (formData.get('sport') === 'longshot') {
+    try {
+      await generateLongshot({ replace: true });
+    } catch (e) {
+      await setState('last_generate_longshot', { at: new Date().toISOString(), errors: [errText(e)] });
+    }
+    revalidatePath('/admin');
+    revalidatePath('/picks');
+    return;
+  }
   if (formData.get('sport') === 'challenge' || formData.get('sport') === 'ladder_nba') {
     const ladder = formData.get('sport') === 'ladder_nba' ? 'nba' : 'daily';
     try {

@@ -9,6 +9,8 @@ import { TicketCard } from '@/components/TicketCard';
 import { ChallengeCard } from '@/components/ChallengeCard';
 import { BookPicker } from '@/components/BookPicker';
 import { StreakLadder } from '@/components/StreakLadder';
+import { LongshotPopup } from '@/components/LongshotPopup';
+import { getTodaysLongshot } from '@/lib/pipeline/longshot';
 import { WhatsNew } from '@/components/WhatsNew';
 import { unseenUpdates } from '@/lib/changelog';
 import { getChallengeState, getMyChallenge } from '@/lib/challenge';
@@ -22,12 +24,13 @@ export default async function PicksPage({ searchParams }: { searchParams: Promis
   const sp = await searchParams;
   const sport = parseSport(sp.sport);
   const tier: Tier = (TIER_ORDER as string[]).includes(sp.tier ?? '') ? (sp.tier as Tier) : 'safe';
-  const [meta, challenge, mine, nbaLadder, mineNba] = await Promise.all([
+  const [meta, challenge, mine, nbaLadder, mineNba, longshot] = await Promise.all([
     getSlateMeta(sport),
     getChallengeState(30).catch(() => null),
     getMyChallenge(viewer.userId).catch(() => null),
     getChallengeState(30, 'nba').catch(() => null),
     getMyChallenge(viewer.userId, 'nba').catch(() => null),
+    getTodaysLongshot().catch(() => null),
   ]);
   const rows = meta ? await getOfficialTickets(sport, meta.slateDate) : [];
   const tickets = rows.filter((t) => t.tier === tier).map(ticketFromRow);
@@ -36,7 +39,10 @@ export default async function PicksPage({ searchParams }: { searchParams: Promis
   return (
     <div className="stack">
       <WhatsNew updates={unseenUpdates(viewer.profile.seen_update, viewer.profile.created_at)} />
-      <BookPicker value={book?.key ?? null} compact />
+      <div className="home-actions">
+        <BookPicker value={book?.key ?? null} compact />
+        <LongshotPopup play={longshot} book={book} />
+      </div>
       <StreakLadder initialSport={sport} />
       {challenge && <ChallengeCard tally={challenge} today={challenge.today} mine={mine} book={book} />}
       {nbaLadder && <ChallengeCard kind="nba" tally={nbaLadder} today={nbaLadder.today} mine={mineNba} book={book} />}

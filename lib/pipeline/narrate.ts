@@ -40,19 +40,23 @@ export async function narrateTickets(tickets: Ticket[]): Promise<Map<string, str
 }
 
 /** A friendly 2-4 sentence "why this one" for a ladder's daily pick (undefined when the AI isn't set up or fails). */
-export async function narrateLadderPick(t: Ticket, ladderName: string): Promise<string | undefined> {
+export async function narrateLadderPick(t: Ticket, ladderName: string, longshot = false): Promise<string | undefined> {
   if (!process.env.ANTHROPIC_API_KEY) return undefined;
   const payload = {
     ladder: ladderName,
     odds: t.americanOdds,
-    hitChancePct: Math.round(t.modelProb * 100),
+    hitChancePct: Math.round(t.modelProb * 1000) / 10,
     legs: t.legs.map((l) => ({ pick: l.selection, price: l.price, hitChancePct: Math.round(l.modelProb * 100), reasons: l.reasons.slice(0, 7), notes: l.flags })),
   };
   try {
     const msg = await claude({
       max_tokens: 500,
-      system:
-        'You explain one daily sports pick to a casual bettor in plain, friendly words. Write 2-4 short sentences: why the numbers favor it ' +
+      system: longshot
+        ? 'You explain one long-shot parlay to a casual bettor in plain, friendly words. Write 3-5 short sentences: say honestly it is a long shot ' +
+          '(give the odds of it all hitting as "about 1 in N" from hitChancePct), then why each leg has a real chance (what we expect against the line, ' +
+          'how often it has hit lately, the matchup), leading with the game totals. Talk like a knowledgeable friend. No jargon (no "EV", "edge", "de-vig", ' +
+          '"model", "variance"). Use only the data given and its numbers. Never promise a win. Reply with just the text.'
+        : 'You explain one daily sports pick to a casual bettor in plain, friendly words. Write 2-4 short sentences: why the numbers favor it ' +
         '(what we expect against the line and how much room that leaves, how often it has hit lately, the matchup), then the main thing that could go wrong. ' +
         'Talk like a knowledgeable friend. No jargon (no "EV", "edge", "de-vig", "model", "variance", "sigma"). Use only the data given and its numbers. ' +
         'Never promise a win. Reply with just the text.',

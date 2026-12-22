@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { CHALLENGE, challengeEligible, challengeRun, challengeTicket, expectedRide, goalAmount, honestDailyProb, oneIn, onPace, pickChallenge } from '../lib/engine/challenge';
 import { americanToDecimal } from '../lib/engine/math';
 import type { CandidateLeg } from '../lib/engine/types';
+import { longshotEligible, longshotTicket, pickLongshot } from '../lib/engine/longshot';
 import { customEligible, customTicket, memberRun } from '../lib/engine/challenge';
 import { atBook, bookOptions, poolAtBook } from '../lib/engine/books';
 import { bookByKey } from '../lib/books';
@@ -129,3 +130,28 @@ console.log(`Challenge tests passed. Pick: ${pick.legs.map((l) => l.id).join(' +
   assert.equal(legFromCandidate(b).bookOdds?.hardrock?.price, -520);
 }
 console.log('Own picks, member runs and sportsbook filters passed.');
+
+// ---------- Plus Money Play ----------
+{
+  const mk = (i: number, price: number, p: number, statKey = 'points', subjectType: 'player' | 'team' | 'game' = 'player') =>
+    leg({ id: `ls${i}`, oddsEventId: `ev${i}`, subjectName: `S${i}`, statKey, subjectType, side: 'Over', price, modelProb: p, impliedProb: 100 / (price + 100), edge: p - 100 / (price + 100) });
+  const pool = [
+    mk(1, 150, 0.44, 'game_points', 'game'),
+    mk(2, 160, 0.42, 'game_points', 'game'),
+    mk(3, 175, 0.39, 'team_points', 'team'),
+    mk(4, 140, 0.43),
+    mk(5, 200, 0.35),
+    mk(6, 120, 0.47),
+    mk(7, 110, 0.49),
+    mk(8, 300, 0.24),
+    mk(9, -150, 0.62),
+  ];
+  assert.ok(!longshotEligible(pool[8]), 'favourites are not plus money');
+  const pick = pickLongshot(pool)!;
+  assert.ok(pick.legs.length >= 4 && pick.legs.length <= 6, `${pick.legs.length} legs`);
+  assert.ok(pick.decimal >= 51, `pays ${pick.decimal.toFixed(1)}x`);
+  assert.equal(new Set(pick.legs.map((l) => l.oddsEventId)).size, pick.legs.length, 'one per game');
+  assert.ok(pick.legs.some((l) => l.statKey === 'game_points'), 'game totals first');
+  assert.equal(longshotTicket(pick).legs.length, pick.legs.length);
+  console.log(`Plus Money Play: ${pick.legs.length} legs at ${pick.decimal.toFixed(0)}x, 1 in ${Math.round(1 / pick.prob)}`);
+}

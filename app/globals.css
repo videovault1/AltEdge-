@@ -434,3 +434,100 @@ a.rec-link.on { box-shadow: inset 0 0 0 1.5px var(--accent); }
 .ch-why { background: var(--panel-2); border-radius: 10px; padding: 10px 12px; }
 .ch-why .eyebrow { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent); font-weight: 700; }
 .ch-why p { margin: 4px 0 0; font-size: 14px; line-height: 1.5; }
+
+/* =====================================================================
+   2026 refresh: cleaner surfaces, hairline borders, softer type, motion
+   ===================================================================== */
+:root {
+  --bg: #07090c;
+  --panel: #0e131a;
+  --panel-2: #151c25;
+  --panel-3: #1c2531;
+  --line: rgba(255, 255, 255, 0.06);
+  --line-2: rgba(255, 255, 255, 0.11);
+  --text: #eef2f7;
+  --muted: #8d98a8;
+  --radius: 16px;
+  --glow: 0 10px 30px -12px rgba(92, 248, 8, 0.55);
+}
+html, body { background: var(--bg); }
+body {
+  background: radial-gradient(900px 380px at 50% -180px, rgba(92, 248, 8, 0.07), transparent 70%), var(--bg);
+  background-attachment: fixed;
+  font-size: 15px;
+  line-height: 1.5;
+}
+h1 { font-size: 25px; letter-spacing: -0.025em; }
+h2 { font-size: 19px; letter-spacing: -0.02em; }
+.wrap { padding: 16px 16px 8px; }
+.stack { gap: 16px; }
+.stack.tight { gap: 10px; }
+
+.topbar { background: rgba(7, 9, 12, 0.72); backdrop-filter: blur(18px) saturate(180%); -webkit-backdrop-filter: blur(18px) saturate(180%); border-bottom: 1px solid var(--line); }
+.tabbar {
+  background: rgba(10, 13, 18, 0.8); backdrop-filter: blur(20px) saturate(180%); -webkit-backdrop-filter: blur(20px) saturate(180%);
+  border-top: 1px solid var(--line); padding: 6px 8px calc(6px + env(safe-area-inset-bottom)); gap: 4px;
+}
+.tabbar a { border-radius: 12px; padding: 6px 2px; transition: background 0.2s ease, color 0.2s ease; }
+.tabbar a.active { background: rgba(92, 248, 8, 0.1); }
+
+.card, .ticket, .empty {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.025), rgba(255, 255, 255, 0) 60%), var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.card { padding: 16px; }
+.empty { border-style: dashed; border-color: var(--line-2); }
+.t-stats { background: rgba(255, 255, 255, 0.03); border: 1px solid var(--line); border-radius: 12px; }
+.notice { background: rgba(255, 181, 71, 0.08); border: 1px solid rgba(255, 181, 71, 0.25); color: #ffd99a; border-radius: 12px; }
+
+input, select, textarea { background: var(--panel-2); border: 1px solid var(--line-2); border-radius: 12px; transition: border-color 0.15s ease, box-shadow 0.15s ease; }
+input:focus, select:focus, textarea:focus { border-color: rgba(92, 248, 8, 0.6); box-shadow: 0 0 0 3px rgba(92, 248, 8, 0.14); }
+
+.btn { border-radius: 12px; background: var(--panel-2); border: 1px solid var(--line-2); transition: transform 0.08s ease, background 0.15s ease, box-shadow 0.15s ease; }
+.btn:active { transform: scale(0.98); }
+.btn.primary { border-color: transparent; box-shadow: var(--glow); }
+.seg { background: var(--panel-2); border: 1px solid var(--line); border-radius: 12px; }
+.seg > * { border-radius: 9px; transition: background 0.15s ease, color 0.15s ease; }
+.pick { border-radius: 999px; border: 1px solid var(--line); }
+.badge { border-radius: 999px; }
+.tabs, .tier-tabs { border-bottom-color: var(--line); }
+
+/* gentle entrance so screens feel quick and settled */
+@keyframes rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.wrap > .stack > * { animation: rise 0.32s ease both; }
+.wrap > .stack > *:nth-child(2) { animation-delay: 0.03s; }
+.wrap > .stack > *:nth-child(3) { animation-delay: 0.06s; }
+.wrap > .stack > *:nth-child(4) { animation-delay: 0.09s; }
+.wrap > .stack > *:nth-child(n + 5) { animation-delay: 0.12s; }
+@media (prefers-reduced-motion: reduce) { .wrap > .stack > * { animation: none; } }
+
+/* home quick row */
+.home-actions { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+
+/* Plus Money Play */
+.ls-chip {
+  display: inline-flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 999px; cursor: pointer;
+  background: rgba(255, 107, 138, 0.1); border: 1px solid rgba(255, 107, 138, 0.35); color: var(--text); font-weight: 700; font-size: 13px;
+}
+.ls-chip strong { color: #ff8aa3; }
+.ls-chip-dot { width: 7px; height: 7px; border-radius: 50%; background: #ff6b8a; box-shadow: 0 0 0 4px rgba(255, 107, 138, 0.18); }
+.sheet-backdrop { position: fixed; inset: 0; z-index: 60; background: rgba(3, 5, 8, 0.66); backdrop-filter: blur(4px); display: flex; align-items: flex-end; justify-content: center; animation: fade 0.18s ease both; }
+.sheet {
+  width: 100%; max-width: 620px; max-height: 88vh; overflow-y: auto; background: var(--bg); border: 1px solid var(--line-2); border-bottom: 0;
+  border-radius: 22px 22px 0 0; padding: 10px 16px calc(20px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 12px;
+  animation: slideup 0.24s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.sheet-grip { width: 40px; height: 4px; border-radius: 4px; background: var(--line-2); align-self: center; margin-bottom: 2px; }
+.sheet .eyebrow, .eyebrow { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent); font-weight: 700; }
+.icon-btn { width: 32px; height: 32px; border-radius: 50%; border: 1px solid var(--line-2); background: var(--panel-2); color: var(--muted); cursor: pointer; }
+.ls-hero { display: flex; flex-direction: column; gap: 2px; }
+.ls-hero strong { font-size: 40px; font-weight: 800; letter-spacing: -0.03em; color: #ff8aa3; line-height: 1.1; }
+.ls-hero span { color: var(--muted); font-size: 13.5px; }
+body.sheet-open { overflow: hidden; }
+@keyframes fade { from { opacity: 0; } }
+@keyframes slideup { from { transform: translateY(24px); opacity: 0.4; } }
+
+/* loading skeletons */
+.sk { border-radius: var(--radius); background: linear-gradient(90deg, var(--panel) 0%, var(--panel-2) 50%, var(--panel) 100%); background-size: 200% 100%; animation: shimmer 1.2s linear infinite; border: 1px solid var(--line); }
+@keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }

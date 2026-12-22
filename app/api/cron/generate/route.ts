@@ -4,6 +4,7 @@ import { cronAuthorized } from '@/lib/cron';
 import { generateSlate } from '@/lib/pipeline/generate';
 import { generateMix } from '@/lib/pipeline/mix';
 import { generateMma } from '@/lib/pipeline/mma';
+import { generateLongshot } from '@/lib/pipeline/longshot';
 import { generateChallenge } from '@/lib/pipeline/challenge';
 import { parseSport, SLATE_SPORTS, type SlateSport } from '@/lib/engine/types';
 
@@ -15,6 +16,14 @@ export async function GET(req: Request) {
   const param = new URL(req.url).searchParams.get('sport') ?? 'nba';
   // The daily Challenge reads the sport pools, so it runs on its own schedule after them. A second run an
   // hour later (retry=1) only fills a day with no pick; a posted pick is never swapped by the cron.
+  if (param === 'longshot') {
+    try {
+      return NextResponse.json({ results: [await generateLongshot()] });
+    } catch (e) {
+      await setState('last_generate_longshot', { at: new Date().toISOString(), errors: [errText(e)] }).catch(() => null);
+      return NextResponse.json({ results: [{ sport: param, error: errText(e) }] });
+    }
+  }
   if (param === 'challenge' || param === 'ladder_nba') {
     const ladder = param === 'ladder_nba' ? 'nba' : 'daily';
     try {

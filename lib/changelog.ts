@@ -10,6 +10,14 @@ export interface Update {
 
 export const UPDATES: Update[] = [
   {
+    at: '2026-12-22T03:30:00Z',
+    title: 'A cleaner look, faster screens, and the Plus Money Play',
+    items: [
+      'Fresh design: softer cards, cleaner buttons and tabs, and screens that show up instantly while they load.',
+      'Plus Money Play (button at the top of Picks): one 4-6 leg ticket a day paying +5000 or more, built from the plus-money lines most likely to hit across the NBA, NFL and NHL, game totals first. It explains why each leg has a real chance. It opens once by itself each day; tap the button any time to see it again.',
+    ],
+  },
+  {
     at: '2026-12-16T08:45:00Z',
     title: 'Plans: unlimited builds on 6-month and yearly',
     items: [
