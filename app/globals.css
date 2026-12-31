@@ -26,9 +26,18 @@ body {
   font: 15px/1.45 var(--font-inter, -apple-system), -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   font-variant-numeric: tabular-nums;
   -webkit-font-smoothing: antialiased;
-  padding-bottom: calc(var(--tabbar) + 76px);
 }
-body.ai-open { padding-bottom: calc(var(--tabbar) + var(--ai-h) + 20px); }
+/* App shell: the page itself never scrolls, only .scroller does. On iPhone, once the keyboard has been used, bars
+   that are fixed or sticky to a scrolling page can get dragged along with it (an iOS bug); with nothing on the page
+   scrolling, the top bar and tabs stay put. */
+html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
+.scroller {
+  position: fixed; inset: 0; overflow-x: hidden; overflow-y: auto; -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain; scroll-padding-top: calc(56px + env(safe-area-inset-top));
+}
+/* Room at the end so the last card scrolls clear of the Ask AI bar and the tabs. */
+.nav-space { height: calc(var(--tabbar) + 76px); flex: none; }
+body.ai-open .nav-space { height: calc(var(--tabbar) + var(--ai-h) + 20px); }
 body.ai-open.ai-tall { --ai-h: 72vh; }
 a { color: var(--accent); text-decoration: none; }
 h1, h2, h3 { margin: 0; letter-spacing: -0.015em; }
@@ -463,9 +472,9 @@ h2 { font-size: 19px; letter-spacing: -0.02em; }
 .stack { gap: 16px; }
 .stack.tight { gap: 10px; }
 
-.topbar { background: rgba(7, 9, 12, 0.96); backdrop-filter: none; -webkit-backdrop-filter: none; border-bottom: 1px solid var(--line); }
+.topbar { background: #07090c; backdrop-filter: none; -webkit-backdrop-filter: none; border-bottom: 1px solid var(--line); }
 .tabbar {
-  background: rgba(10, 13, 18, 0.97); backdrop-filter: none; -webkit-backdrop-filter: none;
+  background: #0a0d12; backdrop-filter: none; -webkit-backdrop-filter: none;
   border-top: 1px solid var(--line); padding: 6px 8px calc(6px + env(safe-area-inset-bottom)); gap: 4px;
 }
 .tabbar a { border-radius: 12px; padding: 6px 2px; transition: background 0.2s ease, color 0.2s ease; }
@@ -516,7 +525,7 @@ input:focus, select:focus, textarea:focus { border-color: rgba(92, 248, 8, 0.6);
   padding: 12px 16px calc(20px + env(safe-area-inset-bottom));
 }
 .sheet .eyebrow, .eyebrow { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent); font-weight: 700; }
-.icon-btn { width: 32px; height: 32px; border-radius: 50%; border: 1px solid var(--line-2); background: var(--panel-2); color: var(--muted); cursor: pointer; }
+.sheet .icon-btn { width: 32px; height: 32px; min-width: 0; padding: 0; border-radius: 50%; border: 1px solid var(--line-2); background: var(--panel-2); color: var(--muted); cursor: pointer; }
 .ls-hero { display: flex; flex-direction: column; gap: 2px; }
 .ls-hero strong { font-size: 40px; font-weight: 800; letter-spacing: -0.03em; color: #ff8aa3; line-height: 1.1; }
 .ls-hero span { color: var(--muted); font-size: 13.5px; }
