@@ -269,15 +269,47 @@ export async function deleteStaleDrafts(): Promise<number> {
 }
 
 type Pool = { legs: CandidateLeg[]; slateDate: string | null; generatedAt: string | null };
-const poolCache = new Map<Sport, { at: number; pool: Pool }>();
+const poolCache = new Map<Sport, { checked: number; pool: Pool }>();
+const poolLoads = new Map<Sport, Promise<Pool>>();
+/** How long a cached pool is trusted before a (tiny) check for a newer one. */
+const POOL_RECHECK_MS = 60_000;
 
-/** Today's analysed pool for a sport (falls back to the latest slate). Cached for 2 minutes per instance. */
+/** Which slate is the latest saved for a sport, without its (multi-megabyte) legs. */
+async function poolHead(sport: Sport): Promise<{ slateDate: string; generatedAt: string } | null> {
+  const { data } = await supabaseAdmin()
+    .from('slate_pool')
+    .select('slate_date, generated_at')
+    .eq('sport', sport)
+    .order('slate_date', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  return data ? { slateDate: data.slate_date as string, generatedAt: data.generated_at as string } : null;
+}
+
+/**
+ * Today's analysed pool for a sport (falls back to the latest slate). Kept in memory per instance and reloaded only
+ * when a newer slate has been saved: a pool is several megabytes, its freshness check a few bytes. `fresh` skips the
+ * time-based trust and always checks.
+ */
 export async function getPool(sport: SlateSport, fresh = false): Promise<Pool> {
   if (sport === 'mix') return getMixPool(fresh);
   const hit = poolCache.get(sport);
-  if (!fresh && hit && Date.now() - hit.at < 120_000) return hit.pool;
-  const pool = await loadPool(sport);
-  poolCache.set(sport, { at: Date.now(), pool });
+  if (hit && !fresh && Date.now() - hit.checked < POOL_RECHECK_MS) return hit.pool;
+  if (hit) {
+    const head = await poolHead(sport).catch(() => null);
+    if (head && head.slateDate === hit.pool.slateDate && head.generatedAt === hit.pool.generatedAt) {
+      hit.checked = Date.now();
+      return hit.pool;
+    }
+  }
+  // One load per sport at a time on this instance, however many requests ask at once.
+  let load = poolLoads.get(sport);
+  if (!load) {
+    load = loadPool(sport).finally(() => poolLoads.delete(sport));
+    poolLoads.set(sport, load);
+  }
+  const pool = await load;
+  poolCache.set(sport, { checked: Date.now(), pool });
   return pool;
 }
 

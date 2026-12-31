@@ -19,9 +19,17 @@ export async function proxy(request: NextRequest) {
     },
   });
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  // Checks the session token locally against the project's public keys (and refreshes it when it has expired),
+  // instead of a round trip to the auth server on every request.
+  let user: unknown = null;
+  try {
+    const { data } = await supabase.auth.getClaims();
+    user = data?.claims?.sub ? data.claims : null;
+  } catch {
+    /* fall through */
+  }
+  // No verified token: ask the auth server (instant when there's no session at all).
+  if (!user) user = (await supabase.auth.getUser()).data.user;
   const path = request.nextUrl.pathname;
   // API routes answer 401 themselves; cron routes use CRON_SECRET.
   if (!user && !path.startsWith('/api') && !PUBLIC.some((p) => path.startsWith(p))) {

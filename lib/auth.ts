@@ -1,4 +1,5 @@
 import { redirect } from 'next/navigation';
+import { cache } from 'react';
 import { supabaseAdmin, supabaseServer } from './supabase/server';
 import { TERMS_VERSION } from './config';
 import { accessOf, type AccessKind, type Profile } from './access';
@@ -23,14 +24,33 @@ export function adminEmails(): string[] {
     .filter(Boolean);
 }
 
-/** The signed-in user and their access. Creates the profile if the sign-up trigger missed it. */
-export async function getViewer(): Promise<Viewer | null> {
+/**
+ * Who is signed in, from the session's signed token checked locally against the project's public keys (no
+ * round trip to the auth server; falls back to asking it). Returns null when signed out.
+ */
+async function sessionUser(): Promise<{ id: string; email: string } | null> {
   const sb = await supabaseServer();
+  try {
+    const { data } = await sb.auth.getClaims();
+    const claims = data?.claims as { sub?: string; email?: string } | undefined;
+    if (claims?.sub && claims.email) return { id: claims.sub, email: claims.email };
+  } catch {
+    /* fall through to the auth server */
+  }
   const {
     data: { user },
   } = await sb.auth.getUser();
+  return user ? { id: user.id, email: user.email ?? '' } : null;
+}
+
+/**
+ * The signed-in user and their access. Creates the profile if the sign-up trigger missed it. Memoized per request,
+ * so the layout, the page and their parts share one lookup.
+ */
+export const getViewer = cache(async function getViewer(): Promise<Viewer | null> {
+  const user = await sessionUser();
   if (!user) return null;
-  const email = (user.email ?? '').toLowerCase();
+  const email = user.email.toLowerCase();
   const isAdmin = adminEmails().includes(email);
   const admin = supabaseAdmin();
 
@@ -59,7 +79,7 @@ export async function getViewer(): Promise<Viewer | null> {
     termsOk: profile.terms_version === TERMS_VERSION && !!profile.age_confirmed_at,
     trialMsLeft,
   };
-}
+});
 
 /** Signed in (any access level). */
 export async function requireUser(): Promise<Viewer> {

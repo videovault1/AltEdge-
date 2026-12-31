@@ -10,6 +10,15 @@ export interface Update {
 
 export const UPDATES: Update[] = [
   {
+    at: '2026-12-31T05:15:00Z',
+    title: 'Faster and smoother',
+    items: [
+      'Picks opens faster: your tickets show first and the challenge cards fill in right after.',
+      'Risk tabs (Super Safe to Very Risky) switch instantly, and switching sport keeps the tab you\u2019re on.',
+      'Smoother scrolling on phones, and the Plus Money Play now always opens on top. Close it with the X, the Close button, or a tap outside.',
+    ],
+  },
+  {
     at: '2026-12-22T04:30:00Z',
     title: 'Notifications, Open in my app, and your stats',
     items: [

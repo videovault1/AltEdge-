@@ -1,20 +1,18 @@
 import Link from 'next/link';
+import { Suspense } from 'react';
 import { requireAccess } from '@/lib/auth';
 import { getOfficialTickets, getSlateMeta } from '@/lib/db';
 import { TIERS, TIER_ORDER } from '@/lib/engine/tiers';
 import { parseSport, SLATE_SPORTS, SPORT_LABEL, type Tier } from '@/lib/engine/types';
-import { STYLE_LABEL, ticketFromRow } from '@/lib/view';
-import { formatDay } from '@/lib/time';
-import { TicketCard } from '@/components/TicketCard';
-import { ChallengeCard } from '@/components/ChallengeCard';
+import { ticketFromRow, type TicketView } from '@/lib/view';
+import { etDate, formatDay } from '@/lib/time';
 import { BookPicker } from '@/components/BookPicker';
 import { StreakLadder } from '@/components/StreakLadder';
-import { LongshotPopup } from '@/components/LongshotPopup';
-import { getTodaysLongshot } from '@/lib/pipeline/longshot';
+import { TierTabs } from '@/components/TierTabs';
 import { WhatsNew } from '@/components/WhatsNew';
 import { unseenUpdates } from '@/lib/changelog';
-import { getChallengeState, getMyChallenge } from '@/lib/challenge';
 import { bookByKey } from '@/lib/books';
+import { HomeLadders, LaddersSkeleton, LongshotSlot } from './sections';
 
 export const dynamic = 'force-dynamic';
 
@@ -24,66 +22,49 @@ export default async function PicksPage({ searchParams }: { searchParams: Promis
   const sp = await searchParams;
   const sport = parseSport(sp.sport);
   const tier: Tier = (TIER_ORDER as string[]).includes(sp.tier ?? '') ? (sp.tier as Tier) : 'safe';
-  const [meta, challenge, mine, nbaLadder, mineNba, longshot] = await Promise.all([
-    getSlateMeta(sport),
-    getChallengeState(30).catch(() => null),
-    getMyChallenge(viewer.userId).catch(() => null),
-    getChallengeState(30, 'nba').catch(() => null),
-    getMyChallenge(viewer.userId, 'nba').catch(() => null),
-    getTodaysLongshot().catch(() => null),
-  ]);
-  const rows = meta ? await getOfficialTickets(sport, meta.slateDate) : [];
-  const tickets = rows.filter((t) => t.tier === tier).map(ticketFromRow);
-  const cfg = TIERS[tier];
+
+  // The slate's details and today's tickets at the same time; only if the latest slate isn't today's (before the
+  // noon run) is a second fetch needed.
+  const today = etDate();
+  const [meta, todays] = await Promise.all([getSlateMeta(sport), getOfficialTickets(sport, today)]);
+  const rows = !meta ? [] : meta.slateDate === today ? todays : await getOfficialTickets(sport, meta.slateDate);
+  const byTier: Record<string, TicketView[]> = {};
+  for (const t of TIER_ORDER) byTier[t] = rows.filter((r) => r.tier === t).map(ticketFromRow);
+  const tiers = TIER_ORDER.map((t) => ({
+    key: t,
+    label: TIERS[t].label,
+    legsLabel: TIERS[t].legsLabel,
+    blurb: TIERS[t].blurb,
+    empty: meta
+      ? `No ${TIERS[t].label} tickets cleared the bar today. The engine only issues tickets where every leg shows an edge.`
+      : sport === 'mix'
+        ? 'Mixed-sport picks post around 12:20 PM ET, after the NBA, NFL and NHL runs.'
+        : `Today's ${SPORT_LABEL[sport]} picks haven't been generated yet. They post around noon ET on game days.`,
+  }));
 
   return (
     <div className="stack">
       <WhatsNew updates={unseenUpdates(viewer.profile.seen_update, viewer.profile.created_at)} />
       <div className="home-actions">
         <BookPicker value={book?.key ?? null} compact />
-        <LongshotPopup play={longshot} book={book} />
+        <Suspense fallback={null}>
+          <LongshotSlot book={book} />
+        </Suspense>
       </div>
       <StreakLadder initialSport={sport} />
-      {challenge && <ChallengeCard tally={challenge} today={challenge.today} mine={mine} book={book} />}
-      {nbaLadder && <ChallengeCard kind="nba" tally={nbaLadder} today={nbaLadder.today} mine={mineNba} book={book} />}
-      <div className="picks-top">
-        <span className="muted small">{meta ? `${formatDay(meta.slateDate)} · ${meta.events} game${meta.events === 1 ? '' : 's'}` : 'Picks post around noon ET'}</span>
-        <div className="seg mini">
-          {SLATE_SPORTS.map((s) => (
-            <Link key={s} href={`/picks?sport=${s}&tier=${tier}`} className={s === sport ? 'on' : ''}>
-              {SPORT_LABEL[s]}
-            </Link>
-          ))}
-        </div>
-      </div>
-
-      <nav className="tier-tabs bleed" aria-label="Risk tier">
-        {TIER_ORDER.map((t) => (
-          <Link key={t} href={`/picks?sport=${sport}&tier=${t}`} className={`tier-${t} ${t === tier ? 'on' : ''}`} aria-current={t === tier ? 'page' : undefined}>
-            {TIERS[t].label}
-            <small>{TIERS[t].legsLabel}</small>
-          </Link>
-        ))}
-      </nav>
-
-      <p className="muted small">
-        {sport === 'mix' ? 'Legs from NBA, NFL and NHL games together. ' : ''}
-        {cfg.blurb}
-      </p>
-
-      {tickets.length ? (
-        tickets.map((t, i) => (
-          <TicketCard key={t.id} t={t} title={t.style ? STYLE_LABEL[t.style] : `Ticket ${t.ticketNo}`} collapsible defaultOpen={i === 0} book={book} />
-        ))
-      ) : (
-        <div className="empty">
-          {meta
-            ? `No ${cfg.label} tickets cleared the bar today. The engine only issues tickets where every leg shows an edge.`
-            : sport === 'mix'
-              ? 'Mixed-sport picks post around 12:20 PM ET, after the NBA, NFL and NHL runs.'
-              : `Today's ${SPORT_LABEL[sport]} picks haven't been generated yet. They post around noon ET on game days.`}
-        </div>
-      )}
+      <Suspense fallback={<LaddersSkeleton />}>
+        <HomeLadders userId={viewer.userId} book={book} />
+      </Suspense>
+      <TierTabs
+        tiers={tiers}
+        tickets={byTier}
+        initial={tier}
+        sport={sport}
+        sports={SLATE_SPORTS.map((s) => ({ key: s, label: SPORT_LABEL[s] }))}
+        dayLine={meta ? `${formatDay(meta.slateDate)} · ${meta.events} game${meta.events === 1 ? '' : 's'}` : 'Picks post around noon ET'}
+        prefix={sport === 'mix' ? 'Legs from NBA, NFL and NHL games together. ' : ''}
+        book={book}
+      />
 
       {meta && meta.notes.length > 0 && (
         <details className="card">
